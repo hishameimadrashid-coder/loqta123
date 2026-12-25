@@ -1,0 +1,2828 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>لقطة - منصة العروض والخصومات الذكية</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Google Fonts: Cairo -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            cairo: ['Cairo', 'sans-serif'],
+          },
+          colors: {
+            navy: {
+              950: '#070F18',
+              900: '#0D1B2A',
+              800: '#1B263B',
+              700: '#273854',
+            },
+            gold: {
+              400: '#FFD644',
+              500: '#F5C518',
+              600: '#D4A80E',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      font-family: 'Cairo', sans-serif;
+      background-color: #F3F5F8;
+      color: #0D1B2A;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0D1B2A; }
+    ::-webkit-scrollbar-thumb { background: #F5C518; border-radius: 3px; }
+    .fade-in { animation: fadeIn 0.25s ease-in-out; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 hidden items-center gap-2 px-5 py-3 rounded-xl shadow-2xl text-sm font-bold transition-all"></div>
+
+  <!-- Main App Container -->
+  <div id="app" class="flex-1 flex flex-col"></div>
+
+  <script>
+    // =========================================================================
+    // 1. LOCAL STORAGE DATABASE ENGINE (يعمل محلياً بالكامل بدون سحابة)
+    // =========================================================================
+    const DB_KEYS = {
+      USERS: 'laqta_users_v1',
+      MERCHANTS: 'laqta_merchants_v1',
+      PRODUCTS: 'laqta_products_v1',
+      ONLINE_ORDERS: 'laqta_online_orders_v1',
+      PAYOUT_DISTRIBUTIONS: 'laqta_payout_distributions_v1',
+      SETTINGS: 'laqta_settings_v1',
+      SESSION: 'laqta_session_v1'
+    };
+
+    const MYSTERY_GIFTS_POOL = [
+      { title: 'قسيمة شرائية مفاجئة بقيمة 150 ج.م', badge: 'هدية خاصة' },
+      { title: 'مضاعفة نقاط الكاش باك (2x) على طلبك القادم', badge: 'هدية نادرة' },
+      { title: 'خصم إضافي 15% على أي منتج من المعارض المعتمدة', badge: 'هدية مميزة' },
+      { title: '250 نقطة إضافية مجانية مضافة إلى رصيدك', badge: 'هدية كبرى' }
+    ];
+
+    const DEFAULT_SETTINGS = {
+      adminPassword: 'ADMIN@2026',
+      commissionRate: 7,
+      commissionRates: {
+        'ملابس': 7,
+        'أحذية': 7,
+        'أجهزة كهربائية': 5,
+        'أثاث': 6,
+        'إكسسوارات': 8,
+        'شنط': 7,
+        'موبايلات': 5
+      },
+      onlineExtraDiscount: 5,
+      mysteryGiftThreshold: 1000,
+      onlineDiscountRates: {
+        'ملابس': 5,
+        'أحذية': 5,
+        'أجهزة كهربائية': 3,
+        'أثاث': 4,
+        'إكسسوارات': 5,
+        'شنط': 5,
+        'موبايلات': 3
+      },
+      pointsPerEgp: 4,
+      autoDistributeOnPayment: true,
+      adminPayoutMethod: 'InstaPay (إنستاباي)',
+      adminPayoutAccount: '',
+      adminPayoutHolderName: '',
+      cashbackRates: {
+        'ملابس': 2.5,
+        'أحذية': 2.5,
+        'أجهزة كهربائية': 1.5,
+        'أثاث': 2.0,
+        'إكسسوارات': 2.5,
+        'شنط': 2.5,
+        'موبايلات': 1.5
+      }
+    };
+
+    const CATEGORIES = ['الكل', 'ملابس', 'أحذية', 'أجهزة كهربائية', 'أثاث', 'إكسسوارات', 'شنط', 'موبايلات'];
+
+    function normalizeSettings(raw) {
+      const base = raw && typeof raw === 'object' ? raw : {};
+      const mergedCommissionRates = {
+        ...DEFAULT_SETTINGS.commissionRates,
+        ...(base.commissionRates || {})
+      };
+      const mergedOnlineRates = {
+        ...DEFAULT_SETTINGS.onlineDiscountRates,
+        ...(base.onlineDiscountRates || {})
+      };
+      const mergedCashback = {
+        ...DEFAULT_SETTINGS.cashbackRates,
+        ...(base.cashbackRates || {})
+      };
+      return {
+        ...DEFAULT_SETTINGS,
+        ...base,
+        commissionRate: Number.isFinite(Number(base.commissionRate)) && Number(base.commissionRate) >= 0
+          ? Number(base.commissionRate)
+          : DEFAULT_SETTINGS.commissionRate,
+        commissionRates: mergedCommissionRates,
+        mysteryGiftThreshold: Math.max(1, Number(base.mysteryGiftThreshold ?? DEFAULT_SETTINGS.mysteryGiftThreshold)),
+        onlineDiscountRates: mergedOnlineRates,
+        cashbackRates: mergedCashback
+      };
+    }
+
+    const db = {
+      get: (key, fallback = []) => {
+        try {
+          const data = localStorage.getItem(key);
+          return data ? JSON.parse(data) : fallback;
+        } catch {
+          return fallback;
+        }
+      },
+      set: (key, value) => {
+        localStorage.setItem(key, JSON.stringify(value));
+      },
+      init: () => {
+        if (!localStorage.getItem(DB_KEYS.SETTINGS)) {
+          db.set(DB_KEYS.SETTINGS, DEFAULT_SETTINGS);
+        } else {
+          const existing = db.get(DB_KEYS.SETTINGS, DEFAULT_SETTINGS);
+          db.set(DB_KEYS.SETTINGS, normalizeSettings(existing));
+        }
+        if (!localStorage.getItem(DB_KEYS.USERS)) db.set(DB_KEYS.USERS, []);
+        if (!localStorage.getItem(DB_KEYS.MERCHANTS)) db.set(DB_KEYS.MERCHANTS, []);
+        if (!localStorage.getItem(DB_KEYS.PRODUCTS)) db.set(DB_KEYS.PRODUCTS, []);
+        if (!localStorage.getItem(DB_KEYS.ONLINE_ORDERS)) db.set(DB_KEYS.ONLINE_ORDERS, []);
+        if (!localStorage.getItem(DB_KEYS.PAYOUT_DISTRIBUTIONS)) db.set(DB_KEYS.PAYOUT_DISTRIBUTIONS, []);
+      }
+    };
+
+    db.init();
+
+    // =========================================================================
+    // 2. APPLICATION STATE & HELPERS
+    // =========================================================================
+    let state = {
+      session: db.get(DB_KEYS.SESSION, null),
+      authTab: 'customer_login',
+      customerTab: 'home', // home | products | showrooms | orders | profile
+      merchantTab: 'products', // products | sales | profile
+      adminTab: 'merchants',
+      selectedCategory: 'الكل',
+      searchQuery: '',
+      selectedProductId: null,
+      selectedMerchantId: null,
+      onlinePayModal: null,
+      paymentMethodChoice: 'online', // online | points
+      revealedGiftModal: null,
+      editingProductId: null,
+      editingMerchantId: null,
+      editingCustomerId: null
+    };
+
+    function showToast(message, type = 'success') {
+      const toast = document.getElementById('toast');
+      toast.className = `fixed top-5 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-5 py-3 rounded-xl shadow-2xl text-sm font-bold transition-all fade-in ${
+        type === 'error' ? 'bg-red-600 text-white' : 'bg-navy-900 text-gold-500 border border-gold-500/40'
+      }`;
+      toast.innerHTML = `<i data-lucide="${type === 'error' ? 'alert-circle' : 'check-circle'}" class="w-4 h-4"></i><span>${message}</span>`;
+      toast.classList.remove('hidden');
+      lucide.createIcons();
+      setTimeout(() => toast.classList.add('hidden'), 3500);
+    }
+
+    function generateId(prefix = 'ID') {
+      return `${prefix}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+    }
+
+    function setSession(sessionData) {
+      state.session = sessionData;
+      db.set(DB_KEYS.SESSION, sessionData);
+      render();
+    }
+
+    function logout() {
+      state.session = null;
+      localStorage.removeItem(DB_KEYS.SESSION);
+      state.authTab = 'customer_login';
+      render();
+    }
+
+    function calcDiscountedPrice(price, discountPercent) {
+      const p = Number(price) || 0;
+      const d = Math.min(95, Math.max(0, Number(discountPercent) || 0));
+      return Math.round(p - (p * d / 100));
+    }
+
+    function getCommissionRateForCategory(category) {
+      const settings = normalizeSettings(db.get(DB_KEYS.SETTINGS, DEFAULT_SETTINGS));
+      const rates = settings.commissionRates || DEFAULT_SETTINGS.commissionRates;
+      if (category && Object.prototype.hasOwnProperty.call(rates, category)) {
+        const val = Number(rates[category]);
+        if (Number.isFinite(val)) return Math.min(80, Math.max(0, val));
+      }
+      return Math.min(80, Math.max(0, Number(settings.commissionRate) || 7));
+    }
+
+    function getPlatformDiscountForCategory(category) {
+      const settings = normalizeSettings(db.get(DB_KEYS.SETTINGS, DEFAULT_SETTINGS));
+      const rates = settings.onlineDiscountRates || DEFAULT_SETTINGS.onlineDiscountRates;
+      if (category && Object.prototype.hasOwnProperty.call(rates, category)) {
+        return Math.min(50, Math.max(0, Number(rates[category]) || 0));
+      }
+      return Math.min(50, Math.max(0, Number(settings.onlineExtraDiscount) || 0));
+    }
+
+    function getProductDiscountBreakdown(baseDiscount, category = '') {
+      const merchantDiscount = Math.min(90, Math.max(0, Number(baseDiscount) || 0));
+      const platformDiscount = getPlatformDiscountForCategory(category);
+      const totalDiscount = Math.min(95, merchantDiscount + platformDiscount);
+      return {
+        merchantDiscount,
+        platformDiscount,
+        totalDiscount
+      };
+    }
+
+    function getOnlineDiscountPercent(baseDiscount, category = '') {
+      return getProductDiscountBreakdown(baseDiscount, category).totalDiscount;
+    }
+
+    function getPointsRequiredForPrice(egpPrice, pointsPerEgp) {
+      const rate = Math.max(1, Number(pointsPerEgp) || 4);
+      return Math.ceil((Number(egpPrice) || 0) * rate);
+    }
+
+    function getMysteryGiftStatus(user, settings) {
+      const threshold = Math.max(1, Number(settings.mysteryGiftThreshold) || 1000);
+      const currentPoints = Math.max(0, Number(user.points) || 0);
+      const claimedCycles = Math.max(0, Number(user.claimedGiftCycles) || 0);
+      const earnedCycles = Math.floor(currentPoints / threshold);
+      const unclaimedCount = Math.max(0, earnedCycles - claimedCycles);
+      const progressPoints = currentPoints % threshold;
+      const remainingForNextGift = unclaimedCount > 0 ? 0 : (threshold - progressPoints);
+      const progressPercent = unclaimedCount > 0
+        ? 100
+        : Math.min(100, Math.round((progressPoints / threshold) * 100));
+
+      return {
+        threshold,
+        currentPoints,
+        unclaimedCount,
+        remainingForNextGift,
+        progressPercent,
+        claimedGifts: Array.isArray(user.claimedGifts) ? user.claimedGifts : []
+      };
+    }
+
+    function handleClaimMysteryGift() {
+      const settings = normalizeSettings(db.get(DB_KEYS.SETTINGS, DEFAULT_SETTINGS));
+      const users = db.get(DB_KEYS.USERS);
+      const idx = users.findIndex(u => u.id === state.session.id);
+      if (idx === -1) return;
+
+      const status = getMysteryGiftStatus(users[idx], settings);
+      if (status.unclaimedCount <= 0) {
+        return showToast(`تحتاج إلى ${status.threshold} نقطة لفتح الهدية المجهولة`, 'error');
+      }
+
+      const poolIndex = (Number(users[idx].claimedGiftCycles) || 0) % MYSTERY_GIFTS_POOL.length;
+      const pickedGift = MYSTERY_GIFTS_POOL[poolIndex];
+      const giftRecord = {
+        id: generateId('GFT'),
+        title: pickedGift.title,
+        badge: pickedGift.badge,
+        milestonePoints: status.threshold,
+        claimedAt: new Date().toLocaleString('ar-EG')
+      };
+
+      let bonusPoints = 0;
+      if (pickedGift.title.includes('250 نقطة إضافية')) {
+        bonusPoints = 250;
+      }
+
+      users[idx] = {
+        ...users[idx],
+        points: (Number(users[idx].points) || 0) + bonusPoints,
+        claimedGiftCycles: (Number(users[idx].claimedGiftCycles) || 0) + 1,
+        claimedGifts: [giftRecord, ...(Array.isArray(users[idx].claimedGifts) ? users[idx].claimedGifts : [])]
+      };
+
+      db.set(DB_KEYS.USERS, users);
+      state.revealedGiftModal = {
+        ...giftRecord,
+        bonusPoints
+      };
+      render();
+      showToast('تم فتح هديتك المجهولة بنجاح!');
+    }
+
+    function getProductInventoryStats(product, onlineOrders) {
+      const initialStock = Math.max(
+        0,
+        Number(product.initialStock ?? product.stock ?? 0)
+      );
+
+      const soldCount = onlineOrders
+        .filter(o => o.productId === product.id)
+        .reduce((sum, o) => sum + (Number(o.quantity) || 1), 0);
+
+      const remainingCount = Math.max(0, initialStock - soldCount);
+
+      return {
+        initialStock,
+        soldCount,
+        remainingCount,
+        isSoldOut: remainingCount <= 0
+      };
+    }
+
+    // =========================================================================
+    // 3. AUTHENTICATION HANDLERS
+    // =========================================================================
+    function handleCustomerRegister(e) {
+      e.preventDefault();
+      const name = e.target.name.value.trim();
+      const phone = e.target.phone.value.trim();
+      const password = e.target.password.value;
+
+      if (!name || !phone || !password) return showToast('يرجى ملء جميع الحقول', 'error');
+
+      const users = db.get(DB_KEYS.USERS);
+      if (users.some(u => u.phone === phone)) {
+        return showToast('رقم الهاتف مسجل بالفعل', 'error');
+      }
+
+      const newUser = {
+        id: generateId('USR'),
+        name,
+        phone,
+        password,
+        status: 'active',
+        points: 0,
+        claimedGiftCycles: 0,
+        claimedGifts: [],
+        createdAt: new Date().toLocaleDateString('ar-EG')
+      };
+
+      users.push(newUser);
+      db.set(DB_KEYS.USERS, users);
+      setSession({ role: 'customer', id: newUser.id, name: newUser.name });
+      showToast(`أهلاً بك في لقطة يا ${newUser.name}`);
+    }
+
+    function handleCustomerLogin(e) {
+      e.preventDefault();
+      const phone = e.target.phone.value.trim();
+      const password = e.target.password.value;
+
+      const users = db.get(DB_KEYS.USERS);
+      const user = users.find(u => u.phone === phone && u.password === password);
+      if (!user) return showToast('بيانات الدخول غير صحيحة', 'error');
+      if (user.status === 'suspended') return showToast('تم إيقاف هذا الحساب من قبل الإدارة', 'error');
+
+      setSession({ role: 'customer', id: user.id, name: user.name });
+      showToast(`مرحباً بعودتك، ${user.name}`);
+    }
+
+    function handleChangeCustomerPassword(e) {
+      e.preventDefault();
+      const currentPassword = e.target.currentPassword.value;
+      const newPassword = e.target.newPassword.value;
+      const confirmPassword = e.target.confirmPassword.value;
+
+      if (!currentPassword || !newPassword || !confirmPassword) {
+        return showToast('يرجى تعبئة جميع حقول كلمة المرور', 'error');
+      }
+      if (newPassword !== confirmPassword) {
+        return showToast('كلمة المرور الجديدة غير متطابقة مع التأكيد', 'error');
+      }
+
+      const users = db.get(DB_KEYS.USERS);
+      const idx = users.findIndex(u => u.id === state.session.id);
+      if (idx === -1) return showToast('تعذر العثور على الحساب', 'error');
+
+      if (users[idx].password !== currentPassword) {
+        return showToast('كلمة المرور الحالية غير صحيحة', 'error');
+      }
+
+      users[idx].password = newPassword;
+      db.set(DB_KEYS.USERS, users);
+      e.target.reset();
+      showToast('تم تغيير كلمة المرور بنجاح');
+    }
+
+    function handleMerchantRegister(e) {
+      e.preventDefault();
+      const storeName = e.target.storeName.value.trim();
+      const ownerName = e.target.ownerName.value.trim();
+      const phone = e.target.phone.value.trim();
+      const address = e.target.address.value.trim();
+      const category = e.target.category.value;
+      const payoutMethod = e.target.payoutMethod.value;
+      const payoutAccount = e.target.payoutAccount.value.trim();
+      const payoutHolderName = e.target.payoutHolderName.value.trim();
+      const password = e.target.password.value;
+
+      if (!storeName || !ownerName || !phone || !password || !payoutMethod || !payoutAccount || !payoutHolderName) {
+        return showToast('يرجى استكمال كافة بيانات المعرض ووسيلة استلام المستحقات', 'error');
+      }
+
+      const merchants = db.get(DB_KEYS.MERCHANTS);
+      if (merchants.some(m => m.storeName.toLowerCase() === storeName.toLowerCase())) {
+        return showToast('اسم المعرض مسجل مسبقاً، اختر اسماً آخر', 'error');
+      }
+
+      const newMerchant = {
+        id: generateId('MRC'),
+        storeName,
+        ownerName,
+        phone,
+        address,
+        category,
+        payoutMethod,
+        payoutAccount,
+        payoutHolderName,
+        password,
+        status: 'pending',
+        createdAt: new Date().toLocaleDateString('ar-EG')
+      };
+
+      merchants.push(newMerchant);
+      db.set(DB_KEYS.MERCHANTS, merchants);
+      state.authTab = 'merchant_login';
+      render();
+      showToast('تم إرسال طلب انضمام المعرض وبيانات التحويل بنجاح! بانتظار موافقة الإدارة.');
+    }
+
+    function handleMerchantLogin(e) {
+      e.preventDefault();
+      const storeName = e.target.storeName.value.trim();
+      const password = e.target.password.value;
+
+      const merchants = db.get(DB_KEYS.MERCHANTS);
+      const merchant = merchants.find(
+        m => m.storeName.toLowerCase() === storeName.toLowerCase() && m.password === password
+      );
+
+      if (!merchant) return showToast('اسم المعرض أو كلمة المرور غير صحيحة', 'error');
+      if (merchant.status === 'pending') {
+        return showToast('حساب المعرض قيد المراجعة حالياً من قبل الإدارة', 'error');
+      }
+      if (merchant.status === 'rejected') {
+        return showToast('تم رفض طلب تسجيل هذا المعرض من قبل الإدارة', 'error');
+      }
+      if (merchant.status === 'suspended') {
+        return showToast('تم إيقاف حساب المعرض مؤقتاً من قبل الإدارة', 'error');
+      }
+
+      setSession({ role: 'merchant', id: merchant.id, name: merchant.storeName });
+      showToast(`تم تسجيل الدخول إلى لوحة معرض: ${merchant.storeName}`);
+    }
+
+    function handleChangeMerchantPassword(e) {
+      e.preventDefault();
+      const currentPassword = e.target.currentPassword.value;
+      const newPassword = e.target.newPassword.value;
+      const confirmPassword = e.target.confirmPassword.value;
+
+      if (!currentPassword || !newPassword || !confirmPassword) {
+        return showToast('يرجى تعبئة جميع حقول كلمة المرور', 'error');
+      }
+      if (newPassword !== confirmPassword) {
+        return showToast('كلمة المرور الجديدة غير متطابقة مع التأكيد', 'error');
+      }
+
+      const merchants = db.get(DB_KEYS.MERCHANTS);
+      const idx = merchants.findIndex(m => m.id === state.session.id);
+      if (idx === -1) return showToast('تعذر العثور على حساب المعرض', 'error');
+
+      if (merchants[idx].password !== currentPassword) {
+        return showToast('كلمة المرور الحالية للمعرض غير صحيحة', 'error');
+      }
+
+      merchants[idx].password = newPassword;
+      db.set(DB_KEYS.MERCHANTS, merchants);
+      e.target.reset();
+      showToast('تم تغيير كلمة المرور بنجاح');
+    }
+
+    function handleAdminLogin(e) {
+      e.preventDefault();
+      const password = e.target.password.value;
+      const settings = normalizeSettings(db.get(DB_KEYS.SETTINGS, DEFAULT_SETTINGS));
+
+      if (password !== settings.adminPassword) {
+        return showToast('كلمة مرور الإدارة غير صحيحة', 'error');
+      }
+
+      setSession({ role: 'admin', id: 'ADMIN-01', name: 'المدير العام' });
+      showToast('تم الدخول إلى لوحة الإدارة العليا');
+    }
+
+    // =========================================================================
+    // 4. CUSTOMER ACTIONS (الدفع أونلاين أو الدفع بالنقاط + التوزيع التلقائي)
+    // =========================================================================
+    function openOnlinePaymentModal(productId) {
+      const products = db.get(DB_KEYS.PRODUCTS);
+      const onlineOrders = db.get(DB_KEYS.ONLINE_ORDERS);
+      const settings = normalizeSettings(db.get(DB_KEYS.SETTINGS, DEFAULT_SETTINGS));
+      const currentUser = db.get(DB_KEYS.USERS).find(u => u.id === state.session.id) || { points: 0 };
+
+      const product = products.find(p => p.id === productId);
+      if (!product) return;
+
+      const invStats = getProductInventoryStats(product, onlineOrders);
+      if (invStats.isSoldOut) {
+        return showToast('نفذت كمية هذا المنتج بالكامل', 'error');
+      }
+
+      const breakdown = getProductDiscountBreakdown(product.discount, product.category);
+      const merchantPrice = calcDiscountedPrice(product.price, breakdown.merchantDiscount);
+      const onlineFinalPrice = calcDiscountedPrice(product.price, breakdown.totalDiscount);
+      const pointsRequired = getPointsRequiredForPrice(onlineFinalPrice, settings.pointsPerEgp);
+      const userPoints = Math.max(0, Number(currentUser.points) || 0);
+
+      state.paymentMethodChoice = userPoints >= pointsRequired ? 'points' : 'online';
+      state.onlinePayModal = {
+        ...product,
+        remainingStock: invStats.remainingCount,
+        merchantDiscount: breakdown.merchantDiscount,
+        platformDiscount: breakdown.platformDiscount,
+        onlineDiscount: breakdown.totalDiscount,
+        merchantPrice,
+        onlineFinalPrice,
+        pointsRequired,
+        userPoints,
+        pointsPerEgp: Math.max(1, Number(settings.pointsPerEgp) || 4)
+      };
+      render();
+    }
+
+    function handleConfirmOnlinePayment(e) {
+      e.preventDefault();
+      const method = state.paymentMethodChoice || 'online';
+      const paymentGateway = method === 'points'
+        ? 'رصيد النقاط داخل المنصة'
+        : (e.target.paymentGateway ? e.target.paymentGateway.value : 'بطاقة بنكية');
+      const payerRef = method === 'points'
+        ? `POINTS-${state.session.id}`
+        : (e.target.payerRef ? e.target.payerRef.value.trim() : '');
+
+      if (method === 'online' && !payerRef) {
+        return showToast('يرجى إدخال بيانات وسيلة الدفع لإتمام العملية', 'error');
+      }
+
+      const item = state.onlinePayModal;
+      if (!item) return;
+
+      const products = db.get(DB_KEYS.PRODUCTS);
+      const onlineOrders = db.get(DB_KEYS.ONLINE_ORDERS);
+      const targetProd = products.find(p => p.id === item.id);
+      if (!targetProd) return showToast('المنتج غير متاح', 'error');
+
+      const invStats = getProductInventoryStats(targetProd, onlineOrders);
+      if (invStats.isSoldOut) {
+        state.onlinePayModal = null;
+        render();
+        return showToast('نفذت كمية هذا المنتج', 'error');
+      }
+
+      const settings = normalizeSettings(db.get(DB_KEYS.SETTINGS, DEFAULT_SETTINGS));
+      const users = db.get(DB_KEYS.USERS);
+      const userIdx = users.findIndex(u => u.id === state.session.id);
+      const currentUser = userIdx !== -1 ? users[userIdx] : { points: 0 };
+      const userPoints = Math.max(0, Number(currentUser.points) || 0);
+
+      const paidAmount = Number(item.onlineFinalPrice);
+      const pointsRequired = getPointsRequiredForPrice(paidAmount, settings.pointsPerEgp);
+
+      if (method === 'points' && userPoints < pointsRequired) {
+        return showToast(`رصيد نقاطك (${userPoints}) أقل من المطلوب (${pointsRequired} نقطة)`, 'error');
+      }
+
+      const merchants = db.get(DB_KEYS.MERCHANTS);
+      const merchantObj = merchants.find(m => m.id === item.merchantId);
+
+      const appliedCommissionRate = getCommissionRateForCategory(item.category);
+      const commissionAmount = +(paidAmount * (appliedCommissionRate / 100)).toFixed(2);
+      const merchantNetPayout = +(paidAmount - commissionAmount).toFixed(2);
+
+      const cbRate = settings.cashbackRates[item.category] || 1.5;
+      const cashbackEgp = method === 'points' ? 0 : +(paidAmount * (cbRate / 100)).toFixed(2);
+      const earnedPoints = method === 'points' ? 0 : Math.round(cashbackEgp * settings.pointsPerEgp);
+      const netPlatformProfit = method === 'points' ? 0 : +(commissionAmount - cashbackEgp).toFixed(2);
+
+      const autoDistribute = method === 'points' ? false : (settings.autoDistributeOnPayment !== false);
+      const orderCode = `${method === 'points' ? 'PTS' : 'PAY'}-${Math.floor(100000 + Math.random() * 900000)}`;
+      const nowStr = new Date().toLocaleString('ar-EG');
+
+      const newOrder = {
+        id: generateId('ORD'),
+        orderCode,
+        paymentType: method,
+        pointsSpent: method === 'points' ? pointsRequired : 0,
+        customerId: state.session.id,
+        customerName: state.session.name,
+        merchantId: item.merchantId,
+        merchantName: item.merchantName,
+        productId: item.id,
+        productName: item.name,
+        category: item.category,
+        quantity: 1,
+        originalPrice: Number(item.price),
+        merchantDiscount: item.merchantDiscount,
+        platformDiscount: item.platformDiscount,
+        appliedDiscount: item.onlineDiscount,
+        paidAmount,
+        paymentGateway,
+        payerRef,
+        appliedCommissionRate,
+        commissionAmount,
+        merchantNetPayout,
+        cashbackEgp,
+        earnedPoints,
+        netPlatformProfit,
+        autoDistributed: autoDistribute,
+        adminPayoutMethod: settings.adminPayoutMethod || 'غير محدد',
+        adminPayoutAccount: settings.adminPayoutAccount || 'غير محدد',
+        deliveryStatus: 'paid_awaiting_pickup',
+        payoutStatus: method === 'points' ? 'redeemed_by_points' : (autoDistribute ? 'transferred' : 'pending_transfer'),
+        transferredAt: autoDistribute ? nowStr : null,
+        createdAt: nowStr
+      };
+
+      onlineOrders.unshift(newOrder);
+      db.set(DB_KEYS.ONLINE_ORDERS, onlineOrders);
+
+      if (method === 'online') {
+        const distributions = db.get(DB_KEYS.PAYOUT_DISTRIBUTIONS);
+        distributions.unshift({
+          id: generateId('DIST'),
+          orderId: newOrder.id,
+          orderCode,
+          totalPaid: paidAmount,
+          merchantId: item.merchantId,
+          merchantName: item.merchantName,
+          merchantShare: merchantNetPayout,
+          merchantDestination: merchantObj
+            ? `${merchantObj.payoutMethod} (${merchantObj.payoutAccount})`
+            : 'حساب المعرض',
+          adminShare: netPlatformProfit,
+          commissionGross: commissionAmount,
+          appliedCommissionRate,
+          adminDestination: settings.adminPayoutAccount
+            ? `${settings.adminPayoutMethod} (${settings.adminPayoutAccount})`
+            : 'لم يتم تحديد وسيلة سحب للأدمن بعد',
+          pointsIssued: earnedPoints,
+          cashbackValue: cashbackEgp,
+          customerId: state.session.id,
+          customerName: state.session.name,
+          mode: autoDistribute ? 'تلقائي فوري' : 'معلق للمراجعة',
+          createdAt: nowStr
+        });
+        db.set(DB_KEYS.PAYOUT_DISTRIBUTIONS, distributions);
+      }
+
+      const updatedProducts = products.map(p => {
+        if (p.id !== item.id) return p;
+        const nextStats = getProductInventoryStats(p, onlineOrders);
+        return {
+          ...p,
+          initialStock: nextStats.initialStock,
+          stock: nextStats.remainingCount
+        };
+      });
+      db.set(DB_KEYS.PRODUCTS, updatedProducts);
+
+      if (userIdx !== -1) {
+        const nextPoints = method === 'points'
+          ? Math.max(0, userPoints - pointsRequired)
+          : userPoints + earnedPoints;
+        users[userIdx] = { ...users[userIdx], points: nextPoints };
+        db.set(DB_KEYS.USERS, users);
+      }
+
+      state.onlinePayModal = null;
+      state.selectedProductId = null;
+      state.customerTab = 'orders';
+      render();
+      if (method === 'points') {
+        showToast(`تم الشراء بالنقاط (${pointsRequired} نقطة) بنجاح! رقم الطلب: ${orderCode}`);
+      } else {
+        showToast(`تم الدفع وتوزيع المبالغ والنقاط تلقائياً! رقم الطلب: ${orderCode}`);
+      }
+    }
+
+    // =========================================================================
+    // 5. MERCHANT ACTIONS (إضافة / تعديل بيانات وكمية المنتج / إتاحة / حذف)
+    // =========================================================================
+    function handleAddProduct(e) {
+      e.preventDefault();
+      const form = e.target;
+      const name = form.name.value.trim();
+      const category = form.category.value;
+      const price = Number(form.price.value);
+      const discount = Number(form.discount.value) || 0;
+      const stock = Math.max(0, Number(form.stock.value) || 0);
+      const description = form.description.value.trim();
+      const fileInput = form.imageFile;
+
+      if (!name || price <= 0) return showToast('يرجى إدخال اسم المنتج وسعره بشكل صحيح', 'error');
+
+      const saveProduct = (imageDataUrl) => {
+        const products = db.get(DB_KEYS.PRODUCTS);
+        products.unshift({
+          id: generateId('PRD'),
+          merchantId: state.session.id,
+          merchantName: state.session.name,
+          name,
+          category,
+          price,
+          discount,
+          initialStock: stock,
+          stock,
+          description,
+          imageUrl: imageDataUrl,
+          active: true,
+          createdAt: new Date().toLocaleDateString('ar-EG')
+        });
+
+        db.set(DB_KEYS.PRODUCTS, products);
+        form.reset();
+        render();
+        showToast('تم إضافة المنتج ونشره في المعرض بنجاح');
+      };
+
+      if (fileInput && fileInput.files && fileInput.files[0]) {
+        const reader = new FileReader();
+        reader.onload = (ev) => saveProduct(ev.target.result);
+        reader.readAsDataURL(fileInput.files[0]);
+      } else {
+        saveProduct('');
+      }
+    }
+
+    function handleEditProduct(e, productId) {
+      e.preventDefault();
+      const form = e.target;
+      const name = form.name.value.trim();
+      const category = form.category.value;
+      const price = Number(form.price.value);
+      const discount = Math.min(90, Math.max(0, Number(form.discount.value) || 0));
+      const newInitialStock = Math.max(0, Number(form.initialStock.value) || 0);
+      const description = form.description.value.trim();
+      const fileInput = form.imageFile;
+
+      if (!name || price <= 0) {
+        return showToast('يرجى إدخال اسم المنتج وسعره بشكل صحيح', 'error');
+      }
+
+      const products = db.get(DB_KEYS.PRODUCTS);
+      const existing = products.find(p => p.id === productId && p.merchantId === state.session.id);
+      if (!existing) return showToast('تعذر العثور على المنتج', 'error');
+
+      const onlineOrders = db.get(DB_KEYS.ONLINE_ORDERS);
+      const currentStats = getProductInventoryStats(existing, onlineOrders);
+
+      if (newInitialStock < currentStats.soldCount) {
+        return showToast(`لا يمكن أن تقل الكمية الكلية عن المباع بالفعل (${currentStats.soldCount} قطعة)`, 'error');
+      }
+
+      const applyProductUpdate = (finalImageUrl) => {
+        const remainingStock = Math.max(0, newInitialStock - currentStats.soldCount);
+        const updatedProducts = products.map(p => {
+          if (p.id !== productId) return p;
+          return {
+            ...p,
+            name,
+            category,
+            price,
+            discount,
+            initialStock: newInitialStock,
+            stock: remainingStock,
+            description,
+            imageUrl: finalImageUrl
+          };
+        });
+
+        db.set(DB_KEYS.PRODUCTS, updatedProducts);
+        state.editingProductId = null;
+        render();
+        showToast('تم حفظ تعديلات المنتج والكمية بنجاح');
+      };
+
+      if (fileInput && fileInput.files && fileInput.files[0]) {
+        const reader = new FileReader();
+        reader.onload = (ev) => applyProductUpdate(ev.target.result);
+        reader.readAsDataURL(fileInput.files[0]);
+      } else {
+        applyProductUpdate(existing.imageUrl || '');
+      }
+    }
+
+    function toggleProductAvailability(productId) {
+      const products = db.get(DB_KEYS.PRODUCTS).map(p =>
+        p.id === productId ? { ...p, active: p.active === false ? true : false } : p
+      );
+      db.set(DB_KEYS.PRODUCTS, products);
+      render();
+      showToast('تم تحديث إمكانية توفر المنتج');
+    }
+
+    function deleteProduct(productId) {
+      const products = db.get(DB_KEYS.PRODUCTS).filter(p => p.id !== productId);
+      db.set(DB_KEYS.PRODUCTS, products);
+      render();
+      showToast('تم حذف المنتج');
+    }
+
+    function confirmOnlineOrderPickup(orderId) {
+      const orders = db.get(DB_KEYS.ONLINE_ORDERS).map(o =>
+        o.id === orderId ? { ...o, deliveryStatus: 'delivered', deliveredAt: new Date().toLocaleString('ar-EG') } : o
+      );
+      db.set(DB_KEYS.ONLINE_ORDERS, orders);
+      render();
+      showToast('تم تأكيد تسليم الطلب للعميل');
+    }
+
+    // =========================================================================
+    // 6. ADMIN ACTIONS (تعديل شامل للمعرض والعميل + الاعتمادات والتسويات + إعدادات السحب)
+    // =========================================================================
+    function updateMerchantStatus(merchantId, newStatus) {
+      const merchants = db.get(DB_KEYS.MERCHANTS).map(m =>
+        m.id === merchantId ? { ...m, status: newStatus } : m
+      );
+      db.set(DB_KEYS.MERCHANTS, merchants);
+      render();
+      const labels = {
+        approved: 'تم قبول وتفعيل المعرض بنجاح',
+        rejected: 'تم رفض طلب المعرض',
+        suspended: 'تم إيقاف حساب المعرض'
+      };
+      showToast(labels[newStatus] || 'تم تحديث حالة المعرض');
+    }
+
+    function handleAdminSaveMerchantEdit(e, merchantId) {
+      e.preventDefault();
+      const form = e.target;
+      const storeName = form.storeName.value.trim();
+      const ownerName = form.ownerName.value.trim();
+      const phone = form.phone.value.trim();
+      const category = form.category.value;
+      const address = form.address.value.trim();
+      const status = form.status.value;
+      const payoutMethod = form.payoutMethod.value;
+      const payoutAccount = form.payoutAccount.value.trim();
+      const payoutHolderName = form.payoutHolderName.value.trim();
+      const newPassword = form.password.value;
+
+      if (!storeName || !ownerName || !phone) {
+        return showToast('يرجى إدخال اسم المعرض واسم المسؤول ورقم الهاتف', 'error');
+      }
+
+      const merchants = db.get(DB_KEYS.MERCHANTS);
+      if (merchants.some(m => m.id !== merchantId && m.storeName.toLowerCase() === storeName.toLowerCase())) {
+        return showToast('اسم المعرض مستخدم بالفعل في معرض آخر', 'error');
+      }
+
+      let oldStoreName = '';
+      const updatedMerchants = merchants.map(m => {
+        if (m.id !== merchantId) return m;
+        oldStoreName = m.storeName;
+        return {
+          ...m,
+          storeName,
+          ownerName,
+          phone,
+          category,
+          address,
+          status,
+          payoutMethod,
+          payoutAccount,
+          payoutHolderName,
+          password: newPassword ? newPassword : m.password
+        };
+      });
+      db.set(DB_KEYS.MERCHANTS, updatedMerchants);
+
+      if (oldStoreName && oldStoreName !== storeName) {
+        db.set(
+          DB_KEYS.PRODUCTS,
+          db.get(DB_KEYS.PRODUCTS).map(p => p.merchantId === merchantId ? { ...p, merchantName: storeName } : p)
+        );
+        db.set(
+          DB_KEYS.ONLINE_ORDERS,
+          db.get(DB_KEYS.ONLINE_ORDERS).map(o => o.merchantId === merchantId ? { ...o, merchantName: storeName } : o)
+        );
+      }
+
+      if (state.session && state.session.role === 'merchant' && state.session.id === merchantId) {
+        setSession({ ...state.session, name: storeName });
+      }
+
+      state.editingMerchantId = null;
+      render();
+      showToast('تم حفظ جميع تعديلات المعرض بنجاح');
+    }
+
+    function handleAdminSaveCustomerEdit(e, customerId) {
+      e.preventDefault();
+      const form = e.target;
+      const name = form.name.value.trim();
+      const phone = form.phone.value.trim();
+      const points = Math.max(0, Number(form.points.value) || 0);
+      const status = form.status.value;
+      const newPassword = form.password.value;
+
+      if (!name || !phone) {
+        return showToast('يرجى إدخال اسم العميل ورقم الهاتف', 'error');
+      }
+
+      const users = db.get(DB_KEYS.USERS);
+      if (users.some(u => u.id !== customerId && u.phone === phone)) {
+        return showToast('رقم الهاتف مسجل لحساب عميل آخر', 'error');
+      }
+
+      const updatedUsers = users.map(u => {
+        if (u.id !== customerId) return u;
+        return {
+          ...u,
+          name,
+          phone,
+          points,
+          status,
+          password: newPassword ? newPassword : u.password
+        };
+      });
+      db.set(DB_KEYS.USERS, updatedUsers);
+
+      if (state.session && state.session.role === 'customer' && state.session.id === customerId) {
+        setSession({ ...state.session, name });
+      }
+
+      state.editingCustomerId = null;
+      render();
+      showToast('تم حفظ جميع تعديلات حساب العميل بنجاح');
+    }
+
+    function markMerchantPayoutTransferred(orderId) {
+      const orders = db.get(DB_KEYS.ONLINE_ORDERS).map(o =>
+        o.id === orderId ? { ...o, payoutStatus: 'transferred', transferredAt: new Date().toLocaleString('ar-EG') } : o
+      );
+      db.set(DB_KEYS.ONLINE_ORDERS, orders);
+      render();
+      showToast('تم تأكيد تحويل صافي المبلغ إلى وسيلة دفع المعرض');
+    }
+
+    function toggleCustomerStatus(customerId) {
+      const users = db.get(DB_KEYS.USERS).map(u =>
+        u.id === customerId ? { ...u, status: u.status === 'active' ? 'suspended' : 'active' } : u
+      );
+      db.set(DB_KEYS.USERS, users);
+      render();
+      showToast('تم تحديث حالة حساب العميل');
+    }
+
+    function handleSaveAdminSettings(e) {
+      e.preventDefault();
+      const currentSettings = normalizeSettings(db.get(DB_KEYS.SETTINGS, DEFAULT_SETTINGS));
+      const newPassword = e.target.adminPassword.value.trim();
+      const commissionRate = Number(e.target.commissionRate.value);
+      const pointsPerEgp = Number(e.target.pointsPerEgp.value);
+      const mysteryGiftThreshold = Math.max(1, Number(e.target.mysteryGiftThreshold.value) || 1000);
+      const autoDistributeOnPayment = e.target.autoDistributeOnPayment.checked;
+      const adminPayoutMethod = e.target.adminPayoutMethod.value;
+      const adminPayoutAccount = e.target.adminPayoutAccount.value.trim();
+      const adminPayoutHolderName = e.target.adminPayoutHolderName.value.trim();
+
+      const updatedCommissionRates = {
+        ...(currentSettings.commissionRates || DEFAULT_SETTINGS.commissionRates)
+      };
+      const updatedOnlineDiscounts = {
+        ...(currentSettings.onlineDiscountRates || DEFAULT_SETTINGS.onlineDiscountRates)
+      };
+      const updatedCashback = {
+        ...(currentSettings.cashbackRates || DEFAULT_SETTINGS.cashbackRates)
+      };
+
+      Object.keys(DEFAULT_SETTINGS.commissionRates).forEach(cat => {
+        const input = e.target[`cm_${cat}`];
+        if (input) {
+          const val = Number(input.value);
+          updatedCommissionRates[cat] = Number.isFinite(val) ? Math.min(80, Math.max(0, val)) : updatedCommissionRates[cat];
+        }
+      });
+
+      Object.keys(DEFAULT_SETTINGS.onlineDiscountRates).forEach(cat => {
+        const input = e.target[`od_${cat}`];
+        if (input) {
+          const val = Number(input.value);
+          updatedOnlineDiscounts[cat] = Number.isFinite(val) ? Math.min(50, Math.max(0, val)) : updatedOnlineDiscounts[cat];
+        }
+      });
+
+      Object.keys(DEFAULT_SETTINGS.cashbackRates).forEach(cat => {
+        const input = e.target[`cb_${cat}`];
+        if (input) {
+          const val = Number(input.value);
+          updatedCashback[cat] = Number.isFinite(val) ? Math.max(0, val) : updatedCashback[cat];
+        }
+      });
+
+      const updatedSettings = {
+        adminPassword: newPassword || currentSettings.adminPassword,
+        commissionRate: Number.isFinite(commissionRate) && commissionRate >= 0 ? commissionRate : currentSettings.commissionRate,
+        commissionRates: updatedCommissionRates,
+        onlineExtraDiscount: updatedOnlineDiscounts['ملابس'] ?? currentSettings.onlineExtraDiscount,
+        onlineDiscountRates: updatedOnlineDiscounts,
+        pointsPerEgp: pointsPerEgp > 0 ? pointsPerEgp : currentSettings.pointsPerEgp,
+        mysteryGiftThreshold,
+        autoDistributeOnPayment,
+        adminPayoutMethod,
+        adminPayoutAccount,
+        adminPayoutHolderName,
+        cashbackRates: updatedCashback
+      };
+
+      db.set(DB_KEYS.SETTINGS, updatedSettings);
+      render();
+      showToast('تم حفظ عمولات المنصة لكل تصنيف وباقي الإعدادات بنجاح');
+    }
+
+    // =========================================================================
+    // 7. UI RENDERING VIEWS
+    // =========================================================================
+
+    function renderAuthScreen() {
+      const tab = state.authTab;
+      return `
+        <div class="min-h-screen bg-navy-900 text-white flex flex-col justify-center items-center p-4">
+          <div class="w-full max-w-md bg-navy-800 border border-navy-700 rounded-3xl shadow-2xl overflow-hidden fade-in">
+            
+            <div class="bg-navy-950 p-6 text-center border-b border-navy-700">
+              <div class="w-16 h-16 bg-gold-500 text-navy-900 rounded-2xl mx-auto flex items-center justify-center shadow-lg mb-3">
+                <i data-lucide="shopping-bag" class="w-9 h-9 stroke-[2.5]"></i>
+              </div>
+              <h1 class="text-3xl font-black text-gold-500 tracking-wide">لقطة</h1>
+              <p class="text-xs text-gray-300 mt-1">اشتري بذكاء .. واكسب أقوى العروض والخصومات</p>
+            </div>
+
+            <div class="grid grid-cols-3 bg-navy-950/60 p-1.5 gap-1 border-b border-navy-700 text-xs font-bold">
+              <button onclick="state.authTab='customer_login'; render()" 
+                class="py-2.5 rounded-xl transition ${tab.startsWith('customer') ? 'bg-gold-500 text-navy-900 shadow' : 'text-gray-300 hover:text-white'}">
+                حساب عميل
+              </button>
+              <button onclick="state.authTab='merchant_login'; render()" 
+                class="py-2.5 rounded-xl transition ${tab.startsWith('merchant') ? 'bg-gold-500 text-navy-900 shadow' : 'text-gray-300 hover:text-white'}">
+                دخول باسم معرض
+              </button>
+              <button onclick="state.authTab='admin_login'; render()" 
+                class="py-2.5 rounded-xl transition ${tab === 'admin_login' ? 'bg-gold-500 text-navy-900 shadow' : 'text-gray-300 hover:text-white'}">
+                الإدارة
+              </button>
+            </div>
+
+            <div class="p-6">
+              ${tab === 'customer_login' ? `
+                <h2 class="text-lg font-extrabold mb-4 text-center">تسجيل دخول العملاء</h2>
+                <form onsubmit="handleCustomerLogin(event)" class="space-y-4">
+                  <div>
+                    <label class="block text-xs text-gray-300 mb-1">رقم الهاتف</label>
+                    <input type="tel" name="phone" required placeholder="01xxxxxxxxx"
+                      class="w-full px-4 py-3 rounded-xl bg-navy-900 border border-navy-700 text-white focus:border-gold-500 outline-none text-sm" />
+                  </div>
+                  <div>
+                    <label class="block text-xs text-gray-300 mb-1">كلمة المرور</label>
+                    <input type="password" name="password" required placeholder="••••••••"
+                      class="w-full px-4 py-3 rounded-xl bg-navy-900 border border-navy-700 text-white focus:border-gold-500 outline-none text-sm" />
+                  </div>
+                  <button type="submit" class="w-full py-3 bg-gold-500 hover:bg-gold-400 text-navy-900 font-extrabold rounded-xl transition shadow-lg">
+                    دخول للمنصة
+                  </button>
+                </form>
+                <div class="mt-4 text-center">
+                  <button onclick="state.authTab='customer_register'; render()" class="text-xs text-gold-400 hover:underline">
+                    ليس لديك حساب؟ أنشئ حساب عميل جديد الآن
+                  </button>
+                </div>
+              ` : ''}
+
+              ${tab === 'customer_register' ? `
+                <h2 class="text-lg font-extrabold mb-4 text-center">إنشاء حساب عميل جديد</h2>
+                <form onsubmit="handleCustomerRegister(event)" class="space-y-3">
+                  <div>
+                    <label class="block text-xs text-gray-300 mb-1">الاسم بالكامل</label>
+                    <input type="text" name="name" required placeholder="أدخل اسمك"
+                      class="w-full px-4 py-2.5 rounded-xl bg-navy-900 border border-navy-700 text-white focus:border-gold-500 outline-none text-sm" />
+                  </div>
+                  <div>
+                    <label class="block text-xs text-gray-300 mb-1">رقم الهاتف</label>
+                    <input type="tel" name="phone" required placeholder="01xxxxxxxxx"
+                      class="w-full px-4 py-2.5 rounded-xl bg-navy-900 border border-navy-700 text-white focus:border-gold-500 outline-none text-sm" />
+                  </div>
+                  <div>
+                    <label class="block text-xs text-gray-300 mb-1">كلمة المرور</label>
+                    <input type="password" name="password" required placeholder="اختر كلمة مرور قوية"
+                      class="w-full px-4 py-2.5 rounded-xl bg-navy-900 border border-navy-700 text-white focus:border-gold-500 outline-none text-sm" />
+                  </div>
+                  <button type="submit" class="w-full py-3 bg-gold-500 hover:bg-gold-400 text-navy-900 font-extrabold rounded-xl transition shadow-lg">
+                    تسجيل الحساب
+                  </button>
+                </form>
+                <div class="mt-4 text-center">
+                  <button onclick="state.authTab='customer_login'; render()" class="text-xs text-gray-300 hover:text-gold-400">
+                    لديك حساب بالفعل؟ تسجيل الدخول
+                  </button>
+                </div>
+              ` : ''}
+
+              ${tab === 'merchant_login' ? `
+                <h2 class="text-lg font-extrabold mb-1 text-center">تسجيل الدخول باسم المعرض</h2>
+                <p class="text-xs text-gray-400 text-center mb-4">خاص بأصحاب المعارض والمحلات المعتمدة</p>
+                <form onsubmit="handleMerchantLogin(event)" class="space-y-4">
+                  <div>
+                    <label class="block text-xs text-gray-300 mb-1">اسم المعرض</label>
+                    <input type="text" name="storeName" required placeholder="اكتب اسم المعرض المسجل"
+                      class="w-full px-4 py-3 rounded-xl bg-navy-900 border border-navy-700 text-white focus:border-gold-500 outline-none text-sm" />
+                  </div>
+                  <div>
+                    <label class="block text-xs text-gray-300 mb-1">كلمة المرور الخاصة بالمعرض</label>
+                    <input type="password" name="password" required placeholder="••••••••"
+                      class="w-full px-4 py-3 rounded-xl bg-navy-900 border border-navy-700 text-white focus:border-gold-500 outline-none text-sm" />
+                  </div>
+                  <button type="submit" class="w-full py-3 bg-gold-500 hover:bg-gold-400 text-navy-900 font-extrabold rounded-xl transition shadow-lg">
+                    دخول لوحة المعرض
+                  </button>
+                </form>
+                <div class="mt-4 text-center">
+                  <button onclick="state.authTab='merchant_register'; render()" class="text-xs text-gold-400 hover:underline">
+                    ترغب في ضم معرضك للمنصة؟ قدّم طلب تسجيل معرض جديد
+                  </button>
+                </div>
+              ` : ''}
+
+              ${tab === 'merchant_register' ? `
+                <h2 class="text-lg font-extrabold mb-1 text-center">طلب تسجيل معرض جديد</h2>
+                <p class="text-xs text-gray-400 text-center mb-3">يتم تفعيل المعرض فور مراجعته من الإدارة</p>
+                <form onsubmit="handleMerchantRegister(event)" class="space-y-2.5">
+                  <div>
+                    <label class="block text-xs text-gray-300 mb-1">اسم المعرض / المحل</label>
+                    <input type="text" name="storeName" required placeholder="اسم المعرض التجاري"
+                      class="w-full px-3 py-2 rounded-xl bg-navy-900 border border-navy-700 text-white focus:border-gold-500 outline-none text-sm" />
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div>
+                      <label class="block text-xs text-gray-300 mb-1">اسم المسؤول</label>
+                      <input type="text" name="ownerName" required placeholder="الاسم"
+                        class="w-full px-3 py-2 rounded-xl bg-navy-900 border border-navy-700 text-white focus:border-gold-500 outline-none text-sm" />
+                    </div>
+                    <div>
+                      <label class="block text-xs text-gray-300 mb-1">رقم التواصل</label>
+                      <input type="tel" name="phone" required placeholder="01xxxxxxxxx"
+                        class="w-full px-3 py-2 rounded-xl bg-navy-900 border border-navy-700 text-white focus:border-gold-500 outline-none text-sm" />
+                    </div>
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div>
+                      <label class="block text-xs text-gray-300 mb-1">التصنيف الرئيسي</label>
+                      <select name="category" class="w-full px-3 py-2 rounded-xl bg-navy-900 border border-navy-700 text-white focus:border-gold-500 outline-none text-sm">
+                        <option value="الكل">الكل (مول / شامل لجميع الأقسام)</option>
+                        ${CATEGORIES.filter(c => c !== 'الكل').map(c => `<option value="${c}">${c}</option>`).join('')}
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-xs text-gray-300 mb-1">العنوان</label>
+                      <input type="text" name="address" required placeholder="المدينة / الشارع"
+                        class="w-full px-3 py-2 rounded-xl bg-navy-900 border border-navy-700 text-white focus:border-gold-500 outline-none text-sm" />
+                    </div>
+                  </div>
+
+                  <div class="p-3 rounded-2xl bg-navy-900/90 border border-gold-500/40 space-y-2">
+                    <span class="block text-xs font-extrabold text-gold-400">وسيلة استلام مستحقات المعرض (إلزامي)</span>
+                    <div class="grid grid-cols-2 gap-2">
+                      <div>
+                        <label class="block text-[11px] text-gray-300 mb-1">نوع الوسيلة</label>
+                        <select name="payoutMethod" required class="w-full px-2.5 py-2 rounded-xl bg-navy-800 border border-navy-700 text-white text-xs outline-none">
+                          <option value="InstaPay (إنستاباي)">InstaPay (إنستاباي)</option>
+                          <option value="محفظة إلكترونية (فودافون/اتصالات/أورنج)">محفظة إلكترونية</option>
+                          <option value="حساب بنكي (IBAN)">حساب بنكي (IBAN)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label class="block text-[11px] text-gray-300 mb-1">رقم المحفظة / الحساب / IPA</label>
+                        <input type="text" name="payoutAccount" required placeholder="010... أو user@instapay"
+                          class="w-full px-2.5 py-2 rounded-xl bg-navy-800 border border-navy-700 text-white text-xs outline-none" />
+                      </div>
+                    </div>
+                    <div>
+                      <label class="block text-[11px] text-gray-300 mb-1">اسم المستفيد (صاحب الحساب)</label>
+                      <input type="text" name="payoutHolderName" required placeholder="الاسم بالكامل كما يظهر عند التحويل"
+                        class="w-full px-2.5 py-1.5 rounded-xl bg-navy-800 border border-navy-700 text-white text-xs outline-none" />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="block text-xs text-gray-300 mb-1">كلمة مرور المعرض</label>
+                    <input type="password" name="password" required placeholder="••••••••"
+                      class="w-full px-3 py-2 rounded-xl bg-navy-900 border border-navy-700 text-white focus:border-gold-500 outline-none text-sm" />
+                  </div>
+                  <button type="submit" class="w-full py-2.5 bg-gold-500 hover:bg-gold-400 text-navy-900 font-extrabold rounded-xl transition shadow-lg mt-1">
+                    إرسال طلب الانضمام
+                  </button>
+                </form>
+                <div class="mt-3 text-center">
+                  <button onclick="state.authTab='merchant_login'; render()" class="text-xs text-gray-300 hover:text-gold-400">
+                    العودة لتسجيل الدخول باسم المعرض
+                  </button>
+                </div>
+              ` : ''}
+
+              ${tab === 'admin_login' ? `
+                <h2 class="text-lg font-extrabold mb-1 text-center">بوابة الإدارة العليا</h2>
+                <p class="text-xs text-gray-400 text-center mb-4">أدخل كلمة المرور الخاصة بإدارة المنصة</p>
+                <form onsubmit="handleAdminLogin(event)" class="space-y-4">
+                  <div>
+                    <label class="block text-xs text-gray-300 mb-1">كلمة مرور الإدارة</label>
+                    <input type="password" name="password" required placeholder="••••••••"
+                      class="w-full px-4 py-3 rounded-xl bg-navy-900 border border-navy-700 text-white focus:border-gold-500 outline-none text-sm" />
+                  </div>
+                  <button type="submit" class="w-full py-3 bg-gold-500 hover:bg-gold-400 text-navy-900 font-extrabold rounded-xl transition shadow-lg">
+                    دخول لوحة الإدارة
+                  </button>
+                </form>
+              ` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCustomerView() {
+      const approvedMerchants = db.get(DB_KEYS.MERCHANTS).filter(m => m.status === 'approved');
+      const approvedMerchantIds = new Set(approvedMerchants.map(m => m.id));
+      const onlineOrders = db.get(DB_KEYS.ONLINE_ORDERS);
+
+      const allProducts = db.get(DB_KEYS.PRODUCTS).filter(p => {
+        if (!approvedMerchantIds.has(p.merchantId) || p.active === false) return false;
+        const stats = getProductInventoryStats(p, onlineOrders);
+        return !stats.isSoldOut;
+      });
+
+      const myOnlineOrders = onlineOrders.filter(o => o.customerId === state.session.id);
+      const currentUser = db.get(DB_KEYS.USERS).find(u => u.id === state.session.id) || {
+        name: state.session.name,
+        phone: '',
+        points: 0,
+        claimedGifts: []
+      };
+      const settings = normalizeSettings(db.get(DB_KEYS.SETTINGS, DEFAULT_SETTINGS));
+      const giftStatus = getMysteryGiftStatus(currentUser, settings);
+
+      const filteredProducts = allProducts.filter(p => {
+        const matchCat = state.selectedCategory === 'الكل' || p.category === state.selectedCategory;
+        const matchQuery = !state.searchQuery ||
+          p.name.toLowerCase().includes(state.searchQuery.toLowerCase()) ||
+          p.merchantName.toLowerCase().includes(state.searchQuery.toLowerCase());
+        const matchMerchant = !state.selectedMerchantId || p.merchantId === state.selectedMerchantId;
+        return matchCat && matchQuery && matchMerchant;
+      });
+
+      const selectedProduct = state.selectedProductId
+        ? allProducts.find(p => p.id === state.selectedProductId)
+        : null;
+
+      const similarProducts = selectedProduct
+        ? allProducts.filter(p => p.id !== selectedProduct.id && p.name.trim() === selectedProduct.name.trim())
+        : [];
+
+      return `
+        <div class="min-h-screen flex flex-col bg-gray-100 pb-20 md:pb-6">
+          <header class="bg-navy-900 text-white sticky top-0 z-30 shadow-md">
+            <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
+              <div class="flex items-center gap-2.5 cursor-pointer" onclick="state.customerTab='home'; state.selectedProductId=null; state.selectedMerchantId=null; render()">
+                <div class="w-10 h-10 bg-gold-500 text-navy-900 rounded-xl flex items-center justify-center font-black">
+                  <i data-lucide="shopping-bag" class="w-6 h-6"></i>
+                </div>
+                <div>
+                  <span class="text-xl font-black text-gold-500 block leading-none">لقطة</span>
+                  <span class="text-[11px] text-gray-300">أهلاً بك، ${state.session.name} • <b class="text-gold-400">${giftStatus.currentPoints} نقطة</b></span>
+                </div>
+              </div>
+
+              <nav class="hidden md:flex items-center gap-2 text-sm font-bold">
+                <button onclick="state.customerTab='home'; state.selectedProductId=null; render()" class="px-3 py-2 rounded-xl ${state.customerTab==='home' ? 'bg-gold-500 text-navy-900' : 'text-gray-300 hover:text-white'}">الرئيسية</button>
+                <button onclick="state.customerTab='products'; state.selectedProductId=null; render()" class="px-3 py-2 rounded-xl ${state.customerTab==='products' ? 'bg-gold-500 text-navy-900' : 'text-gray-300 hover:text-white'}">المنتجات</button>
+                <button onclick="state.customerTab='showrooms'; state.selectedProductId=null; render()" class="px-3 py-2 rounded-xl ${state.customerTab==='showrooms' ? 'bg-gold-500 text-navy-900' : 'text-gray-300 hover:text-white'}">المعارض</button>
+                <button onclick="state.customerTab='orders'; state.selectedProductId=null; render()" class="px-3 py-2 rounded-xl ${state.customerTab==='orders' ? 'bg-gold-500 text-navy-900' : 'text-gray-300 hover:text-white'}">مشترياتي</button>
+                <button onclick="state.customerTab='profile'; state.selectedProductId=null; render()" class="px-3 py-2 rounded-xl relative ${state.customerTab==='profile' ? 'bg-gold-500 text-navy-900' : 'text-gray-300 hover:text-white'}">
+                  حسابي
+                  ${giftStatus.unclaimedCount > 0 ? `<span class="bg-red-600 text-white text-[10px] px-1.5 py-0.5 rounded-full mr-1">هدية!</span>` : ''}
+                </button>
+              </nav>
+
+              <button onclick="logout()" class="flex items-center gap-1.5 text-xs bg-navy-800 hover:bg-red-600 px-3 py-2 rounded-xl transition font-bold">
+                <i data-lucide="log-out" class="w-4 h-4"></i>
+                <span>خروج</span>
+              </button>
+            </div>
+          </header>
+
+          <main class="max-w-5xl w-full mx-auto px-4 pt-5 flex-1">
+            
+            ${selectedProduct ? (() => {
+              const breakdown = getProductDiscountBreakdown(selectedProduct.discount, selectedProduct.category);
+              const merchantPrice = calcDiscountedPrice(selectedProduct.price, breakdown.merchantDiscount);
+              const onlinePrice = calcDiscountedPrice(selectedProduct.price, breakdown.totalDiscount);
+              const pointsCost = getPointsRequiredForPrice(onlinePrice, settings.pointsPerEgp);
+              const invStats = getProductInventoryStats(selectedProduct, onlineOrders);
+
+              return `
+              <div class="bg-white rounded-3xl shadow-sm border border-gray-200 overflow-hidden fade-in">
+                <div class="p-4 border-b flex items-center justify-between bg-navy-900 text-white">
+                  <button onclick="state.selectedProductId=null; render()" class="flex items-center gap-1 text-sm text-gold-400 font-bold">
+                    <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                    <span>العودة للمنتجات</span>
+                  </button>
+                  <span class="text-xs bg-navy-800 px-3 py-1 rounded-full">${selectedProduct.category}</span>
+                </div>
+
+                <div class="grid md:grid-cols-2 gap-6 p-6">
+                  <div class="bg-gray-100 rounded-2xl h-64 flex items-center justify-center overflow-hidden border">
+                    ${selectedProduct.imageUrl
+                      ? `<img src="${selectedProduct.imageUrl}" alt="${selectedProduct.name}" class="w-full h-full object-cover" />`
+                      : `<i data-lucide="package" class="w-20 h-20 text-gray-400"></i>`}
+                  </div>
+
+                  <div class="flex flex-col justify-between">
+                    <div>
+                      <div class="flex flex-wrap items-center gap-2 mb-2">
+                        <span class="bg-navy-900 text-gold-400 text-xs font-extrabold px-2.5 py-1 rounded-lg">خصم المعرض: ${breakdown.merchantDiscount}%</span>
+                        <span class="bg-emerald-600 text-white text-xs font-extrabold px-2.5 py-1 rounded-lg">خصم المنصة (${selectedProduct.category}): +${breakdown.platformDiscount}%</span>
+                        <span class="text-xs text-gray-500">المتبقي: ${invStats.remainingCount} قطعة</span>
+                      </div>
+                      <h1 class="text-2xl font-black text-navy-900 mb-2">${selectedProduct.name}</h1>
+                      <p class="text-sm text-gray-600 mb-4">${selectedProduct.description || 'منتج متوفر بخصم المعرض وخصم إضافي عند الشراء من المنصة.'}</p>
+
+                      <div class="grid grid-cols-2 gap-2.5 mb-3">
+                        <div class="p-3 rounded-2xl bg-gray-50 border">
+                          <span class="text-[11px] text-gray-500 font-bold block">خصم المعرض (${breakdown.merchantDiscount}%)</span>
+                          <span class="text-base font-black text-navy-900">${merchantPrice} ج.م</span>
+                        </div>
+                        <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200">
+                          <span class="text-[11px] text-emerald-800 font-bold block">خصم الشراء من المنصة (+${breakdown.platformDiscount}%)</span>
+                          <span class="text-base font-black text-emerald-700">إجمالي خصم ${breakdown.totalDiscount}%</span>
+                        </div>
+                      </div>
+
+                      <div class="p-4 rounded-2xl border-2 border-gold-500 bg-gold-500/10 mb-4">
+                        <span class="text-xs font-extrabold text-navy-900 block">سعر الشراء من المنصة (خصم المعرض ${breakdown.merchantDiscount}% + خصم المنصة ${breakdown.platformDiscount}%)</span>
+                        <div class="flex flex-wrap items-baseline gap-3 mt-1">
+                          <span class="text-3xl font-black text-navy-900">${onlinePrice} ج.م</span>
+                          <span class="text-sm text-gray-400 line-through">${selectedProduct.price} ج.م</span>
+                          <span class="text-xs bg-amber-100 text-amber-900 font-black px-2.5 py-1 rounded-full">أو ${pointsCost} نقطة</span>
+                        </div>
+                      </div>
+
+                      <div class="bg-gray-50 p-3.5 rounded-2xl border mb-4 flex items-center justify-between">
+                        <div>
+                          <span class="text-xs text-gray-500 block">متوفر لدى معرض</span>
+                          <span class="font-extrabold text-navy-900 text-sm">${selectedProduct.merchantName}</span>
+                        </div>
+                        <button onclick="state.selectedProductId=null; state.selectedMerchantId='${selectedProduct.merchantId}'; state.customerTab='products'; render()"
+                          class="text-xs bg-navy-900 text-gold-400 px-3 py-2 rounded-xl font-bold">
+                          عرض منتجات المعرض
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <button onclick="openOnlinePaymentModal('${selectedProduct.id}')"
+                        class="w-full py-3.5 bg-gold-500 hover:bg-gold-400 text-navy-900 font-black rounded-2xl shadow-lg flex items-center justify-center gap-2 text-base transition">
+                        <i data-lucide="wallet-cards" class="w-5 h-5"></i>
+                        <span>إتمام الشراء (أونلاين أو بالنقاط)</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                ${similarProducts.length > 0 ? `
+                  <div class="p-6 border-t bg-gray-50">
+                    <h3 class="font-extrabold text-navy-900 mb-3 flex items-center gap-2">
+                      <i data-lucide="scale" class="w-4 h-4 text-gold-600"></i>
+                      <span>مقارنة الأسعار لنفس المنتج في معارض أخرى</span>
+                    </h3>
+                    <div class="grid sm:grid-cols-2 gap-3">
+                      ${similarProducts.map(sp => {
+                        const spB = getProductDiscountBreakdown(sp.discount, sp.category);
+                        return `
+                        <div class="bg-white p-3.5 rounded-xl border flex items-center justify-between">
+                          <div>
+                            <div class="font-bold text-sm text-navy-900">${sp.merchantName}</div>
+                            <div class="text-xs text-gray-500">معرض ${spB.merchantDiscount}% + منصة ${spB.platformDiscount}%</div>
+                          </div>
+                          <div class="text-left">
+                            <div class="font-black text-navy-900">${calcDiscountedPrice(sp.price, spB.totalDiscount)} ج.م</div>
+                            <button onclick="state.selectedProductId='${sp.id}'; render()" class="text-xs text-gold-600 font-bold hover:underline">عرض العرض</button>
+                          </div>
+                        </div>
+                      `;
+                      }).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+              </div>
+              `;
+            })() : `
+
+              ${state.customerTab === 'home' ? `
+                <div class="space-y-6 fade-in">
+                  <div class="relative">
+                    <input type="text" value="${state.searchQuery}" oninput="state.searchQuery=this.value; render()"
+                      placeholder="ابحث عن منتج أو معرض..."
+                      class="w-full pl-4 pr-11 py-3.5 rounded-2xl bg-white border border-gray-200 shadow-sm text-sm focus:border-gold-500 outline-none" />
+                    <i data-lucide="search" class="w-5 h-5 text-gray-400 absolute right-3.5 top-3.5"></i>
+                  </div>
+
+                  <div class="bg-gradient-to-l from-navy-900 via-navy-800 to-navy-900 text-white rounded-3xl p-6 shadow-lg relative overflow-hidden">
+                    <div class="relative z-10 max-w-xl">
+                      <span class="bg-gold-500 text-navy-900 text-xs font-black px-3 py-1 rounded-full">ادفع أونلاين أو استبدل نقاطك + هدية مجهولة عند ${giftStatus.threshold} نقطة</span>
+                      <h2 class="text-2xl md:text-3xl font-black mt-3 leading-snug">اجمع بين خصم المعرض وخصم القسم واشتري بنقاطك من المعارض</h2>
+                      <p class="text-xs md:text-sm text-gray-300 mt-2">رصيدك الحالي: <b class="text-gold-400">${giftStatus.currentPoints} نقطة</b> • ${giftStatus.unclaimedCount > 0 ? '<b class="text-emerald-400">لديك هدية مجهولة جاهزة للفتح في حسابك!</b>' : `متبقي <b>${giftStatus.remainingForNextGift} نقطة</b> على الهدية المجهولة`}</p>
+                      <div class="flex flex-wrap gap-2.5 mt-4">
+                        <button onclick="state.customerTab='products'; render()" class="bg-gold-500 hover:bg-gold-400 text-navy-900 font-extrabold px-5 py-2.5 rounded-xl text-sm transition">
+                          تصفح جميع العروض
+                        </button>
+                        <button onclick="state.customerTab='profile'; render()" class="bg-navy-700 hover:bg-navy-950 text-gold-400 font-extrabold px-4 py-2.5 rounded-xl text-sm transition">
+                          نقاطي والهدية المجهولة
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div class="flex items-center justify-between mb-3">
+                      <h3 class="font-extrabold text-navy-900">الأقسام الرئيسية</h3>
+                      ${state.selectedCategory !== 'الكل' ? `<button onclick="state.selectedCategory='الكل'; render()" class="text-xs text-gold-600 font-bold">عرض الكل</button>` : ''}
+                    </div>
+                    <div class="flex gap-2 overflow-x-auto pb-2">
+                      ${CATEGORIES.map(cat => `
+                        <button onclick="state.selectedCategory='${cat}'; render()"
+                          class="px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition ${
+                            state.selectedCategory === cat ? 'bg-navy-900 text-gold-500 shadow' : 'bg-white text-gray-700 border hover:border-navy-900'
+                          }">
+                          ${cat}
+                        </button>
+                      `).join('')}
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 class="font-extrabold text-navy-900 mb-3">أحدث العروض المتاحة (${filteredProducts.length})</h3>
+                    ${filteredProducts.length === 0 ? `
+                      <div class="bg-white rounded-2xl p-10 text-center border border-dashed border-gray-300">
+                        <i data-lucide="store" class="w-12 h-12 text-gray-400 mx-auto mb-2"></i>
+                        <p class="font-bold text-gray-600">لا توجد منتجات معروضة حالياً</p>
+                        <p class="text-xs text-gray-400 mt-1">بمجرد اعتماد المعارض وإضافة منتجاتها ستظهر هنا مباشرة</p>
+                      </div>
+                    ` : `
+                      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                        ${filteredProducts.map(p => renderProductCard(p)).join('')}
+                      </div>
+                    `}
+                  </div>
+                </div>
+              ` : ''}
+
+              ${state.customerTab === 'products' ? `
+                <div class="space-y-4 fade-in">
+                  <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border">
+                    <div class="flex-1 min-w-[200px]">
+                      <input type="text" value="${state.searchQuery}" oninput="state.searchQuery=this.value; render()"
+                        placeholder="بحث باسم المنتج أو المعرض..."
+                        class="w-full px-4 py-2 rounded-xl bg-gray-50 border text-sm outline-none focus:border-gold-500" />
+                    </div>
+                    <select onchange="state.selectedCategory=this.value; render()" class="px-3 py-2 rounded-xl border text-sm font-bold bg-gray-50">
+                      ${CATEGORIES.map(c => `<option value="${c}" ${state.selectedCategory===c?'selected':''}>${c}</option>`).join('')}
+                    </select>
+                    ${state.selectedMerchantId ? `
+                      <button onclick="state.selectedMerchantId=null; render()" class="text-xs bg-red-100 text-red-700 px-3 py-2 rounded-xl font-bold">
+                        إلغاء فلتر المعرض ✕
+                      </button>
+                    ` : ''}
+                  </div>
+
+                  ${filteredProducts.length === 0 ? `
+                    <div class="bg-white rounded-2xl p-10 text-center border">
+                      <p class="font-bold text-gray-600">لا توجد منتجات مطابقة لبحثك</p>
+                    </div>
+                  ` : `
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                      ${filteredProducts.map(p => renderProductCard(p)).join('')}
+                    </div>
+                  `}
+                </div>
+              ` : ''}
+
+              ${state.customerTab === 'showrooms' ? `
+                <div class="space-y-4 fade-in">
+                  <h2 class="text-xl font-black text-navy-900">المعارض المعتمدة (${approvedMerchants.length})</h2>
+                  ${approvedMerchants.length === 0 ? `
+                    <div class="bg-white rounded-2xl p-10 text-center border">
+                      <p class="font-bold text-gray-600">لا توجد معارض مفعلة حالياً</p>
+                    </div>
+                  ` : `
+                    <div class="grid sm:grid-cols-2 md:grid-cols-3 gap-4">
+                      ${approvedMerchants.map(m => {
+                        const count = allProducts.filter(p => p.merchantId === m.id).length;
+                        return `
+                          <div class="bg-white p-5 rounded-2xl border shadow-sm flex flex-col justify-between">
+                            <div>
+                              <div class="flex items-center justify-between mb-2">
+                                <span class="bg-navy-900 text-gold-500 text-xs font-bold px-2.5 py-1 rounded-lg">${m.category}</span>
+                                <span class="text-xs text-gray-500">${count} منتج</span>
+                              </div>
+                              <h3 class="text-lg font-black text-navy-900">${m.storeName}</h3>
+                              <p class="text-xs text-gray-500 mt-1 flex items-center gap-1">
+                                <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+                                <span>${m.address || 'غير محدد'}</span>
+                              </p>
+                            </div>
+                            <button onclick="state.selectedMerchantId='${m.id}'; state.customerTab='products'; render()"
+                              class="mt-4 w-full py-2.5 bg-gold-500 hover:bg-gold-400 text-navy-900 font-extrabold rounded-xl text-xs transition">
+                              عرض منتجات المعرض
+                            </button>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  `}
+                </div>
+              ` : ''}
+
+              ${state.customerTab === 'orders' ? `
+                <div class="space-y-4 fade-in">
+                  <h2 class="text-xl font-black text-navy-900">مشترياتي (${myOnlineOrders.length})</h2>
+                  ${myOnlineOrders.length === 0 ? `
+                    <div class="bg-white rounded-2xl p-10 text-center border text-sm text-gray-500">
+                      لا توجد عمليات شراء مسجلة حتى الآن.
+                    </div>
+                  ` : `
+                    <div class="space-y-3">
+                      ${myOnlineOrders.map(ord => {
+                        const isPointsOrder = ord.paymentType === 'points';
+                        return `
+                        <div class="bg-white p-4 rounded-2xl border shadow-sm flex flex-wrap items-center justify-between gap-4">
+                          <div>
+                            <div class="flex flex-wrap items-center gap-2 mb-1">
+                              <span class="font-mono font-black text-sm bg-navy-900 text-gold-500 px-2.5 py-0.5 rounded-lg">${ord.orderCode}</span>
+                              <span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${isPointsOrder ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-800'}">
+                                ${isPointsOrder ? `مدفوع بالنقاط (${ord.pointsSpent || 0} نقطة)` : 'مدفوع أونلاين'}
+                              </span>
+                              <span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${ord.deliveryStatus==='delivered' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'}">
+                                ${ord.deliveryStatus === 'delivered' ? 'تم الاستلام ✓' : 'جاهز للاستلام من المعرض'}
+                              </span>
+                            </div>
+                            <h4 class="font-extrabold text-navy-900">${ord.productName}</h4>
+                            <p class="text-xs text-gray-500">
+                              المعرض: ${ord.merchantName} • القيمة: <b>${ord.paidAmount} ج.م</b> (خصم ${ord.appliedDiscount}%)
+                              ${isPointsOrder
+                                ? `• المخصوم من الرصيد: <b class="text-amber-700">${ord.pointsSpent || 0} نقطة</b>`
+                                : `• نقاط مكتسبة: <b class="text-gold-600">+${ord.earnedPoints || 0}</b>`
+                              }
+                            </p>
+                          </div>
+                          <div class="text-xs text-gray-500">
+                            طريقة الدفع: <b>${ord.paymentGateway}</b>
+                          </div>
+                        </div>
+                      `;
+                      }).join('')}
+                    </div>
+                  `}
+                </div>
+              ` : ''}
+
+              ${state.customerTab === 'profile' ? `
+                <div class="space-y-6 fade-in">
+                  <div class="grid md:grid-cols-2 gap-6">
+                    <div class="bg-white p-6 rounded-3xl border shadow-sm space-y-4">
+                      <div class="flex items-center gap-3 border-b pb-4">
+                        <div class="w-14 h-14 bg-navy-900 text-gold-500 rounded-2xl flex items-center justify-center font-black text-xl">
+                          <i data-lucide="user" class="w-7 h-7"></i>
+                        </div>
+                        <div>
+                          <h2 class="text-xl font-black text-navy-900">${currentUser.name}</h2>
+                          <p class="text-xs text-gray-500 font-mono">${currentUser.phone || ''}</p>
+                        </div>
+                      </div>
+
+                      <div class="bg-navy-900 text-white p-5 rounded-2xl">
+                        <span class="text-xs text-gold-400 font-bold block">رصيد نقاطي الحالي (للشراء من المعارض فقط)</span>
+                        <div class="text-3xl font-black text-gold-500 mt-1">${giftStatus.currentPoints} نقطة</div>
+                        <p class="text-xs text-gray-300 mt-1">قيمة الشراء بالنقاط: <b>${(giftStatus.currentPoints / settings.pointsPerEgp).toFixed(2)} ج.م</b> داخل المعارض</p>
+                      </div>
+
+                      <div class="p-4 rounded-2xl border-2 ${giftStatus.unclaimedCount > 0 ? 'border-gold-500 bg-amber-50' : 'border-gray-200 bg-gray-50'} space-y-3">
+                        <div class="flex items-center justify-between">
+                          <span class="text-sm font-black text-navy-900 flex items-center gap-1.5">
+                            <i data-lucide="gift" class="w-4 h-4 text-gold-600"></i>
+                            <span>الهدية المجهولة (عند ${giftStatus.threshold} نقطة)</span>
+                          </span>
+                          <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full ${giftStatus.unclaimedCount > 0 ? 'bg-gold-500 text-navy-900' : 'bg-gray-200 text-gray-700'}">
+                            ${giftStatus.unclaimedCount > 0 ? `${giftStatus.unclaimedCount} هدية جاهزة` : `${giftStatus.progressPercent}%`}
+                          </span>
+                        </div>
+
+                        <div class="w-full bg-gray-200 h-2.5 rounded-full overflow-hidden">
+                          <div class="bg-gold-500 h-full transition-all" style="width: ${giftStatus.progressPercent}%"></div>
+                        </div>
+
+                        <p class="text-xs text-gray-600">
+                          ${giftStatus.unclaimedCount > 0
+                            ? 'مبروك! وصلت للحد المطلوب وفتحت هديتك المجهولة. اضغط لفتحها ومعرفة مفاجأتك!'
+                            : `باقي لك <b>${giftStatus.remainingForNextGift} نقطة</b> لتفتح هديتك المجهولة.`
+                          }
+                        </p>
+
+                        ${giftStatus.unclaimedCount > 0 ? `
+                          <button onclick="handleClaimMysteryGift()" class="w-full py-2.5 bg-navy-900 hover:bg-navy-800 text-gold-400 font-black rounded-xl text-xs shadow">
+                            🎁 افتح هديتك المجهولة الآن
+                          </button>
+                        ` : ''}
+                      </div>
+                    </div>
+
+                    <div class="bg-white p-6 rounded-3xl border shadow-sm">
+                      <h3 class="text-lg font-black text-navy-900 mb-4 flex items-center gap-2">
+                        <i data-lucide="key-round" class="w-5 h-5 text-gold-600"></i>
+                        <span>تغيير كلمة المرور</span>
+                      </h3>
+                      <form onsubmit="handleChangeCustomerPassword(event)" class="space-y-3">
+                        <div>
+                          <label class="block text-xs font-bold text-gray-700 mb-1">كلمة المرور الحالية</label>
+                          <input type="password" name="currentPassword" required placeholder="••••••••"
+                            class="w-full px-4 py-2.5 rounded-xl border text-sm outline-none focus:border-gold-500" />
+                        </div>
+                        <div>
+                          <label class="block text-xs font-bold text-gray-700 mb-1">كلمة المرور الجديدة</label>
+                          <input type="password" name="newPassword" required placeholder="••••••••"
+                            class="w-full px-4 py-2.5 rounded-xl border text-sm outline-none focus:border-gold-500" />
+                        </div>
+                        <div>
+                          <label class="block text-xs font-bold text-gray-700 mb-1">تأكيد كلمة المرور الجديدة</label>
+                          <input type="password" name="confirmPassword" required placeholder="••••••••"
+                            class="w-full px-4 py-2.5 rounded-xl border text-sm outline-none focus:border-gold-500" />
+                        </div>
+                        <button type="submit" class="w-full py-3 bg-navy-900 hover:bg-navy-800 text-gold-500 font-black rounded-xl text-sm transition mt-2">
+                          حفظ كلمة المرور الجديدة
+                        </button>
+                      </form>
+                    </div>
+                  </div>
+
+                  ${giftStatus.claimedGifts.length > 0 ? `
+                    <div class="bg-white p-6 rounded-3xl border shadow-sm">
+                      <h3 class="text-base font-black text-navy-900 mb-3">الهدايا المجهولة التي تم فتحها (${giftStatus.claimedGifts.length})</h3>
+                      <div class="grid sm:grid-cols-2 gap-3">
+                        ${giftStatus.claimedGifts.map(g => `
+                          <div class="p-3.5 rounded-2xl bg-amber-50 border border-gold-500/40">
+                            <div class="flex items-center justify-between text-xs mb-1">
+                              <span class="font-black text-gold-600">${g.badge}</span>
+                              <span class="text-gray-400 text-[11px]">${g.claimedAt}</span>
+                            </div>
+                            <div class="font-extrabold text-sm text-navy-900">${g.title}</div>
+                          </div>
+                        `).join('')}
+                      </div>
+                    </div>
+                  ` : ''}
+                </div>
+              ` : ''}
+
+            `}
+          </main>
+
+          <nav class="md:hidden fixed bottom-0 inset-x-0 bg-navy-900 text-white border-t border-navy-700 grid grid-cols-5 py-2 text-[10px] font-bold z-30">
+            <button onclick="state.customerTab='home'; state.selectedProductId=null; render()" class="flex flex-col items-center gap-1 ${state.customerTab==='home'?'text-gold-500':'text-gray-400'}">
+              <i data-lucide="home" class="w-5 h-5"></i><span>الرئيسية</span>
+            </button>
+            <button onclick="state.customerTab='products'; state.selectedProductId=null; render()" class="flex flex-col items-center gap-1 ${state.customerTab==='products'?'text-gold-500':'text-gray-400'}">
+              <i data-lucide="grid" class="w-5 h-5"></i><span>المنتجات</span>
+            </button>
+            <button onclick="state.customerTab='showrooms'; state.selectedProductId=null; render()" class="flex flex-col items-center gap-1 ${state.customerTab==='showrooms'?'text-gold-500':'text-gray-400'}">
+              <i data-lucide="store" class="w-5 h-5"></i><span>المعارض</span>
+            </button>
+            <button onclick="state.customerTab='orders'; state.selectedProductId=null; render()" class="flex flex-col items-center gap-1 ${state.customerTab==='orders'?'text-gold-500':'text-gray-400'}">
+              <i data-lucide="shopping-bag" class="w-5 h-5"></i><span>مشترياتي</span>
+            </button>
+            <button onclick="state.customerTab='profile'; state.selectedProductId=null; render()" class="flex flex-col items-center gap-1 ${state.customerTab==='profile'?'text-gold-500':'text-gray-400'}">
+              <i data-lucide="user" class="w-5 h-5"></i><span>حسابي</span>
+            </button>
+          </nav>
+
+          <!-- MODAL: الدفع أونلاين أو الشراء بالنقاط -->
+          ${state.onlinePayModal ? (() => {
+            const mItem = state.onlinePayModal;
+            const canPayWithPoints = mItem.userPoints >= mItem.pointsRequired;
+            const isPointsMode = state.paymentMethodChoice === 'points';
+            return `
+            <div class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+              <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl fade-in max-h-[92vh] overflow-y-auto">
+                <div class="flex items-center justify-between mb-3">
+                  <h3 class="text-lg font-black text-navy-900">إتمام الشراء من المعرض</h3>
+                  <button onclick="state.onlinePayModal=null; render()" class="text-gray-400 hover:text-gray-700 font-bold">✕</button>
+                </div>
+
+                <div class="bg-navy-900 text-white p-4 rounded-2xl mb-4">
+                  <div class="flex justify-between items-center text-xs text-gray-300">
+                    <span>${mItem.name} (${mItem.merchantName})</span>
+                    <span class="bg-gold-500 text-navy-900 font-black px-2 py-0.5 rounded">خصم ${mItem.onlineDiscount}%</span>
+                  </div>
+                  <div class="mt-2 flex flex-wrap items-baseline gap-3">
+                    <span class="text-2xl font-black text-gold-500">${mItem.onlineFinalPrice} ج.م</span>
+                    <span class="text-xs text-gray-400 line-through">${mItem.price} ج.م</span>
+                    <span class="text-xs bg-navy-800 text-amber-300 font-extrabold px-2.5 py-0.5 rounded-lg">أو ${mItem.pointsRequired} نقطة</span>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5 mb-4">
+                  <button type="button" onclick="state.paymentMethodChoice='online'; render()"
+                    class="p-3 rounded-2xl border-2 text-right transition ${!isPointsMode ? 'border-navy-900 bg-navy-900/5' : 'border-gray-200 bg-white'}">
+                    <div class="text-xs font-black text-navy-900 flex items-center justify-between">
+                      <span>دفع أونلاين</span>
+                      <i data-lucide="credit-card" class="w-4 h-4 text-navy-900"></i>
+                    </div>
+                    <div class="text-[11px] text-gray-600 mt-1 font-bold">${mItem.onlineFinalPrice} ج.م + كسب نقاط</div>
+                  </button>
+
+                  <button type="button" onclick="state.paymentMethodChoice='points'; render()"
+                    class="p-3 rounded-2xl border-2 text-right transition ${isPointsMode ? 'border-gold-500 bg-amber-50' : 'border-gray-200 bg-white'}">
+                    <div class="text-xs font-black text-navy-900 flex items-center justify-between">
+                      <span>شراء بالنقاط</span>
+                      <i data-lucide="coins" class="w-4 h-4 text-gold-600"></i>
+                    </div>
+                    <div class="text-[11px] mt-1 font-bold ${canPayWithPoints ? 'text-emerald-700' : 'text-red-600'}">
+                      مطلوب ${mItem.pointsRequired} (رصيدك ${mItem.userPoints})
+                    </div>
+                  </button>
+                </div>
+
+                <form onsubmit="handleConfirmOnlinePayment(event)" class="space-y-3">
+                  ${isPointsMode ? `
+                    <div class="p-3.5 rounded-2xl border ${canPayWithPoints ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-red-50 border-red-200 text-red-900'} text-xs space-y-1">
+                      <div class="font-black">الشراء من المعرض عبر نقاط حسابك</div>
+                      <div>رصيدك الحالي: <b>${mItem.userPoints} نقطة</b> • المطلوب: <b>${mItem.pointsRequired} نقطة</b></div>
+                      ${canPayWithPoints
+                        ? `<div>الرصيد المتبقي بعد الشراء: <b>${mItem.userPoints - mItem.pointsRequired} نقطة</b></div>`
+                        : `<div class="font-bold text-red-700">رصيد نقاطك غير كافٍ، يمكنك اختيار الدفع أونلاين أو جمع المزيد من النقاط.</div>`
+                      }
+                    </div>
+                    <button type="submit" ${!canPayWithPoints ? 'disabled' : ''}
+                      class="w-full py-3.5 ${canPayWithPoints ? 'bg-gold-500 hover:bg-gold-400 text-navy-900' : 'bg-gray-300 text-gray-500 cursor-not-allowed'} font-black rounded-xl text-sm shadow-lg mt-2">
+                      تأكيد الشراء بالنقاط (${mItem.pointsRequired} نقطة)
+                    </button>
+                  ` : `
+                    <div>
+                      <label class="block text-xs font-bold text-gray-700 mb-1">اختر وسيلة الدفع أونلاين</label>
+                      <select name="paymentGateway" class="w-full px-3 py-2.5 rounded-xl border text-sm font-bold bg-gray-50 outline-none focus:border-gold-500">
+                        <option value="بطاقة بنكية (Visa / MasterCard / ميزة)">بطاقة بنكية (Visa / MasterCard / ميزة)</option>
+                        <option value="InstaPay (إنستاباي)">InstaPay (إنستاباي)</option>
+                        <option value="محفظة إلكترونية (فودافون / اتصالات / أورنج كاش)">محفظة إلكترونية (فودافون / اتصالات / أورنج كاش)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold text-gray-700 mb-1">رقم البطاقة / المحفظة / رقم مرجع التحويل</label>
+                      <input type="text" name="payerRef" required placeholder="أدخل رقم المحفظة أو آخر 4 أرقام للبطاقة"
+                        class="w-full px-3 py-2.5 rounded-xl border text-sm outline-none focus:border-gold-500" />
+                    </div>
+                    <button type="submit" class="w-full py-3.5 bg-gold-500 hover:bg-gold-400 text-navy-900 font-black rounded-xl text-sm shadow-lg mt-2">
+                      تأكيد الدفع أونلاين الآن (${mItem.onlineFinalPrice} ج.م)
+                    </button>
+                  `}
+                </form>
+              </div>
+            </div>
+            `;
+          })() : ''}
+
+          <!-- MODAL: كشف الهدية المجهولة -->
+          ${state.revealedGiftModal ? `
+            <div class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+              <div class="bg-navy-900 text-white border-2 border-gold-500 rounded-3xl max-w-sm w-full p-6 text-center shadow-2xl fade-in">
+                <div class="w-16 h-16 bg-gold-500 text-navy-900 rounded-2xl mx-auto flex items-center justify-center mb-3 shadow-lg">
+                  <i data-lucide="sparkles" class="w-9 h-9"></i>
+                </div>
+                <span class="bg-gold-500/20 text-gold-400 text-xs font-extrabold px-3 py-1 rounded-full">${state.revealedGiftModal.badge}</span>
+                <h3 class="text-xl font-black text-gold-400 mt-3">مبروك! فتحت هديتك المجهولة</h3>
+                <p class="text-sm font-bold text-white mt-2 bg-navy-800 p-3.5 rounded-2xl border border-navy-700">
+                  ${state.revealedGiftModal.title}
+                </p>
+                <button onclick="state.revealedGiftModal=null; render()" class="mt-5 w-full py-3 bg-gold-500 hover:bg-gold-400 text-navy-900 font-black rounded-xl text-sm">
+                  رائع، متابعة
+                </button>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function renderProductCard(p) {
+      const breakdown = getProductDiscountBreakdown(p.discount, p.category);
+      const onlinePrice = calcDiscountedPrice(p.price, breakdown.totalDiscount);
+      return `
+        <div onclick="state.selectedProductId='${p.id}'; render()"
+          class="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition cursor-pointer flex flex-col justify-between">
+          <div>
+            <div class="relative h-36 bg-gray-100 flex items-center justify-center overflow-hidden">
+              ${p.imageUrl
+                ? `<img src="${p.imageUrl}" alt="${p.name}" class="w-full h-full object-cover" />`
+                : `<i data-lucide="shopping-bag" class="w-10 h-10 text-gray-300"></i>`}
+              <span class="absolute top-2 right-2 bg-red-600 text-white text-[11px] font-extrabold px-2 py-0.5 rounded-lg">خصم ${breakdown.totalDiscount}%</span>
+            </div>
+            <div class="p-3">
+              <span class="text-[11px] text-gray-500 block truncate">${p.merchantName}</span>
+              <h4 class="font-extrabold text-sm text-navy-900 truncate mt-0.5">${p.name}</h4>
+              <div class="mt-1 flex flex-wrap gap-1 text-[10px] font-bold">
+                <span class="bg-gray-100 text-navy-900 px-1.5 py-0.5 rounded">معرض ${breakdown.merchantDiscount}%</span>
+                <span class="bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded">منصة +${breakdown.platformDiscount}%</span>
+              </div>
+            </div>
+          </div>
+          <div class="px-3 pb-3 pt-1 flex items-baseline justify-between border-t border-gray-50">
+            <span class="font-black text-navy-900 text-base">${onlinePrice} ج.م</span>
+            <span class="text-xs text-gray-400 line-through">${p.price}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    // --- C. MERCHANT PORTAL ---
+    function renderMerchantView() {
+      const merchant = db.get(DB_KEYS.MERCHANTS).find(m => m.id === state.session.id);
+      const myProducts = db.get(DB_KEYS.PRODUCTS).filter(p => p.merchantId === state.session.id);
+      const myOnlineOrders = db.get(DB_KEYS.ONLINE_ORDERS).filter(o => o.merchantId === state.session.id);
+
+      const onlineSalesGross = myOnlineOrders.reduce((acc, o) => acc + (Number(o.paidAmount) || 0), 0);
+      const onlineSalesNet = myOnlineOrders.reduce((acc, o) => acc + (Number(o.merchantNetPayout) || 0), 0);
+
+      const editingProduct = state.editingProductId
+        ? myProducts.find(p => p.id === state.editingProductId)
+        : null;
+      const editingProductStats = editingProduct
+        ? getProductInventoryStats(editingProduct, myOnlineOrders)
+        : null;
+
+      return `
+        <div class="min-h-screen bg-gray-100 flex flex-col">
+          <header class="bg-navy-900 text-white px-4 py-3.5 shadow">
+            <div class="max-w-6xl mx-auto flex items-center justify-between">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-gold-500 text-navy-900 rounded-xl flex items-center justify-center font-black">
+                  <i data-lucide="store" class="w-6 h-6"></i>
+                </div>
+                <div>
+                  <h1 class="font-black text-lg text-gold-500 leading-none">${merchant ? merchant.storeName : state.session.name}</h1>
+                  <span class="text-xs text-gray-300">بوابة إدارة المعرض - منصة لقطة</span>
+                </div>
+              </div>
+              <button onclick="logout()" class="bg-navy-800 hover:bg-red-600 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                <i data-lucide="log-out" class="w-4 h-4"></i><span>تسجيل الخروج</span>
+              </button>
+            </div>
+          </header>
+
+          <main class="max-w-6xl w-full mx-auto px-4 py-6 flex-1 space-y-6">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div class="bg-white p-5 rounded-2xl border shadow-sm">
+                <span class="text-xs text-gray-500 font-bold">المنتجات المعروضة</span>
+                <div class="text-2xl font-black text-navy-900 mt-1">${myProducts.length} منتج</div>
+              </div>
+              <div class="bg-white p-5 rounded-2xl border shadow-sm">
+                <span class="text-xs text-gray-500 font-bold">إجمالي مبيعات الدفع أونلاين</span>
+                <div class="text-2xl font-black text-navy-900 mt-1">${onlineSalesGross.toFixed(2)} ج.م</div>
+                <span class="text-[11px] text-gray-400 block mt-0.5">عدد الطلبات: ${myOnlineOrders.length} طلب</span>
+              </div>
+              <div class="bg-white p-5 rounded-2xl border shadow-sm">
+                <span class="text-xs text-gray-500 font-bold">صافي مستحقات الدفع أونلاين</span>
+                <div class="text-2xl font-black text-emerald-700 mt-1">${onlineSalesNet.toFixed(2)} ج.م</div>
+                ${merchant && merchant.payoutAccount ? `<span class="text-[11px] text-gray-400 block mt-0.5">التحويل إلى: ${merchant.payoutMethod} (${merchant.payoutAccount})</span>` : ''}
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-2 border-b pb-2">
+              <button onclick="state.merchantTab='products'; render()" class="px-4 py-2 rounded-xl text-sm font-bold ${state.merchantTab==='products'?'bg-navy-900 text-gold-500':'bg-white text-gray-700'}">إدارة المنتجات</button>
+              <button onclick="state.merchantTab='sales'; render()" class="px-4 py-2 rounded-xl text-sm font-bold ${state.merchantTab==='sales'?'bg-navy-900 text-gold-500':'bg-white text-gray-700'}">طلبات الدفع أونلاين</button>
+              <button onclick="state.merchantTab='profile'; render()" class="px-4 py-2 rounded-xl text-sm font-bold ${state.merchantTab==='profile'?'bg-navy-900 text-gold-500':'bg-white text-gray-700'}">بروفايل المعرض وكلمة المرور</button>
+            </div>
+
+            ${state.merchantTab === 'products' ? `
+              <div class="grid lg:grid-cols-3 gap-6">
+                <div class="bg-white p-5 rounded-2xl border shadow-sm h-fit">
+                  <h2 class="font-black text-navy-900 mb-4 flex items-center gap-2">
+                    <i data-lucide="plus-circle" class="w-5 h-5 text-gold-600"></i>
+                    <span>إضافة منتج جديد</span>
+                  </h2>
+                  <form onsubmit="handleAddProduct(event)" class="space-y-3">
+                    <div>
+                      <label class="block text-xs font-bold mb-1">اسم المنتج</label>
+                      <input type="text" name="name" required class="w-full px-3 py-2 rounded-xl border text-sm" />
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                      <div>
+                        <label class="block text-xs font-bold mb-1">التصنيف</label>
+                        <select name="category" class="w-full px-3 py-2 rounded-xl border text-sm">
+                          ${CATEGORIES.filter(c => c !== 'الكل').map(c => `<option value="${c}">${c}</option>`).join('')}
+                        </select>
+                      </div>
+                      <div>
+                        <label class="block text-xs font-bold mb-1">الكمية الكلية</label>
+                        <input type="number" name="stock" value="10" min="0" class="w-full px-3 py-2 rounded-xl border text-sm" />
+                      </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                      <div>
+                        <label class="block text-xs font-bold mb-1">السعر الأصلي (ج.م)</label>
+                        <input type="number" name="price" required min="1" class="w-full px-3 py-2 rounded-xl border text-sm" />
+                      </div>
+                      <div>
+                        <label class="block text-xs font-bold mb-1">خصم المعرض (%)</label>
+                        <input type="number" name="discount" value="10" min="0" max="90" class="w-full px-3 py-2 rounded-xl border text-sm" />
+                      </div>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold mb-1">رفع صورة المنتج</label>
+                      <input type="file" name="imageFile" accept="image/*"
+                        class="w-full text-xs text-gray-600 file:ml-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:bg-navy-900 file:text-gold-500 file:font-bold" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold mb-1">وصف مختصر</label>
+                      <textarea name="description" rows="2" class="w-full px-3 py-2 rounded-xl border text-sm"></textarea>
+                    </div>
+                    <button type="submit" class="w-full py-2.5 bg-gold-500 hover:bg-gold-400 text-navy-900 font-black rounded-xl text-sm">
+                      نشر المنتج في التطبيق
+                    </button>
+                  </form>
+                </div>
+
+                <div class="lg:col-span-2 bg-white p-5 rounded-2xl border shadow-sm">
+                  <h2 class="font-black text-navy-900 mb-4">قائمة منتجات المعرض (${myProducts.length})</h2>
+                  ${myProducts.length === 0 ? `
+                    <p class="text-center text-gray-500 py-10 text-sm">لم تقم بإضافة أي منتجات بعد.</p>
+                  ` : `
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-sm text-right">
+                        <thead class="bg-gray-50 text-gray-600 text-xs">
+                          <tr>
+                            <th class="p-3">المنتج</th>
+                            <th class="p-3">سعر أونلاين</th>
+                            <th class="p-3">المباع</th>
+                            <th class="p-3">المتبقي / الحالة</th>
+                            <th class="p-3">إمكانية المنتج</th>
+                            <th class="p-3">إجراء</th>
+                          </tr>
+                        </thead>
+                        <tbody class="divide-y">
+                          ${myProducts.map(p => {
+                            const isAvailable = p.active !== false;
+                            const stats = getProductInventoryStats(p, myOnlineOrders);
+                            const onlinePrice = calcDiscountedPrice(p.price, getOnlineDiscountPercent(p.discount, p.category));
+                            return `
+                              <tr>
+                                <td class="p-3">
+                                  <div class="font-bold text-navy-900">${p.name}</div>
+                                  <div class="text-[11px] text-gray-500">${p.category} • أصل الكمية: ${stats.initialStock}</div>
+                                </td>
+                                <td class="p-3 font-black">${onlinePrice} ج.م</td>
+                                <td class="p-3 font-bold text-blue-700">${stats.soldCount}</td>
+                                <td class="p-3">
+                                  ${stats.isSoldOut
+                                    ? `<span class="bg-red-600 text-white px-2.5 py-1 rounded-lg text-xs font-black">نفذت</span>`
+                                    : `<span class="font-black text-emerald-700">${stats.remainingCount} متبقي</span>`
+                                  }
+                                </td>
+                                <td class="p-3">
+                                  <button onclick="toggleProductAvailability('${p.id}')"
+                                    class="px-2.5 py-1 rounded-lg text-xs font-bold ${isAvailable ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-200 text-gray-700'}">
+                                    ${isAvailable ? 'متاح (إخفاء)' : 'مخفي (إتاحة)'}
+                                  </button>
+                                </td>
+                                <td class="p-3">
+                                  <div class="flex items-center gap-2">
+                                    <button onclick="state.editingProductId='${p.id}'; render()" class="bg-navy-900 hover:bg-navy-800 text-gold-500 px-2.5 py-1 rounded-lg text-xs font-bold">
+                                      تعديل
+                                    </button>
+                                    <button onclick="deleteProduct('${p.id}')" class="text-red-600 hover:underline text-xs font-bold">
+                                      حذف
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            `;
+                          }).join('')}
+                        </tbody>
+                      </table>
+                    </div>
+                  `}
+                </div>
+              </div>
+            ` : ''}
+
+            ${state.merchantTab === 'sales' ? `
+              <div class="bg-white p-5 rounded-2xl border shadow-sm">
+                <h2 class="font-black text-navy-900 mb-3">طلبات الدفع أونلاين الواردة (${myOnlineOrders.length})</h2>
+                ${myOnlineOrders.length === 0 ? `
+                  <p class="text-center text-gray-500 py-8 text-sm">لا توجد طلبات مدفوعة أونلاين حتى الآن.</p>
+                ` : `
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-sm text-right">
+                      <thead class="bg-gray-50 text-xs text-gray-600">
+                        <tr>
+                          <th class="p-3">رقم الطلب</th>
+                          <th class="p-3">العميل</th>
+                          <th class="p-3">المنتج</th>
+                          <th class="p-3">المدفوع أونلاين</th>
+                          <th class="p-3">صافي مستحقاتك</th>
+                          <th class="p-3">حالة التحويل للمعرض</th>
+                          <th class="p-3">التسليم للعميل</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y">
+                        ${myOnlineOrders.map(o => `
+                          <tr>
+                            <td class="p-3 font-mono font-bold">${o.orderCode}</td>
+                            <td class="p-3">${o.customerName}</td>
+                            <td class="p-3">${o.productName}</td>
+                            <td class="p-3 font-bold">${o.paidAmount} ج.م</td>
+                            <td class="p-3 font-black text-emerald-700">${o.merchantNetPayout} ج.م</td>
+                            <td class="p-3 text-xs font-bold">
+                              ${o.payoutStatus === 'transferred'
+                                ? '<span class="text-emerald-700">تم تحويل الرصيد لحسابك ✓</span>'
+                                : '<span class="text-amber-600">قيد التحويل من الإدارة</span>'}
+                            </td>
+                            <td class="p-3">
+                              ${o.deliveryStatus === 'paid_awaiting_pickup' ? `
+                                <button onclick="confirmOnlineOrderPickup('${o.id}')" class="bg-navy-900 text-gold-500 px-3 py-1 rounded-lg text-xs font-bold">
+                                  تأكيد تسليم العميل
+                                </button>
+                              ` : '<span class="text-xs text-green-600 font-bold">تم التسليم ✓</span>'}
+                            </td>
+                          </tr>
+                        `).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                `}
+              </div>
+            ` : ''}
+
+            ${state.merchantTab === 'profile' ? `
+              <div class="grid md:grid-cols-2 gap-6 fade-in">
+                <div class="bg-white p-6 rounded-2xl border shadow-sm space-y-3">
+                  <h2 class="text-lg font-black text-navy-900 border-b pb-3 flex items-center gap-2">
+                    <i data-lucide="store" class="w-5 h-5 text-gold-600"></i>
+                    <span>بيانات بروفايل المعرض</span>
+                  </h2>
+                  <div class="text-sm space-y-2">
+                    <div><span class="text-gray-500">اسم المعرض:</span> <b class="text-navy-900">${merchant ? merchant.storeName : state.session.name}</b></div>
+                    <div><span class="text-gray-500">اسم المسؤول:</span> <b>${merchant ? merchant.ownerName : '-'}</b></div>
+                    <div><span class="text-gray-500">رقم التواصل:</span> <span class="font-mono">${merchant ? merchant.phone : '-'}</span></div>
+                    <div><span class="text-gray-500">التصنيف:</span> <b>${merchant ? merchant.category : '-'}</b></div>
+                    <div><span class="text-gray-500">العنوان:</span> <b>${merchant ? merchant.address : '-'}</b></div>
+                  </div>
+                  <div class="bg-gray-50 p-3.5 rounded-xl border text-xs space-y-1 mt-3">
+                    <div class="font-extrabold text-navy-900">وسيلة استلام مستحقات الدفع أونلاين</div>
+                    <div>النوع: <b>${merchant ? merchant.payoutMethod : '-'}</b></div>
+                    <div>الحساب / المحفظة: <span class="font-mono font-bold text-emerald-700">${merchant ? merchant.payoutAccount : '-'}</span></div>
+                    <div>المستفيد: <b>${merchant ? merchant.payoutHolderName : '-'}</b></div>
+                  </div>
+                </div>
+
+                <div class="bg-white p-6 rounded-2xl border shadow-sm">
+                  <h2 class="text-lg font-black text-navy-900 mb-4 flex items-center gap-2">
+                    <i data-lucide="key-round" class="w-5 h-5 text-gold-600"></i>
+                    <span>تغيير كلمة مرور المعرض</span>
+                  </h2>
+                  <form onsubmit="handleChangeMerchantPassword(event)" class="space-y-3">
+                    <div>
+                      <label class="block text-xs font-bold text-gray-700 mb-1">كلمة المرور الحالية</label>
+                      <input type="password" name="currentPassword" required placeholder="••••••••"
+                        class="w-full px-4 py-2.5 rounded-xl border text-sm outline-none focus:border-gold-500" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold text-gray-700 mb-1">كلمة المرور الجديدة</label>
+                      <input type="password" name="newPassword" required placeholder="••••••••"
+                        class="w-full px-4 py-2.5 rounded-xl border text-sm outline-none focus:border-gold-500" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold text-gray-700 mb-1">تأكيد كلمة المرور الجديدة</label>
+                      <input type="password" name="confirmPassword" required placeholder="••••••••"
+                        class="w-full px-4 py-2.5 rounded-xl border text-sm outline-none focus:border-gold-500" />
+                    </div>
+                    <button type="submit" class="w-full py-3 bg-navy-900 hover:bg-navy-800 text-gold-500 font-black rounded-xl text-sm transition mt-2">
+                      حفظ كلمة المرور الجديدة
+                    </button>
+                  </form>
+                </div>
+              </div>
+            ` : ''}
+          </main>
+
+          <!-- MODAL: تعديل بيانات المنتج والكمية من لوحة المعرض -->
+          ${editingProduct ? `
+            <div class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+              <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl fade-in max-h-[90vh] overflow-y-auto">
+                <div class="flex items-center justify-between mb-4">
+                  <h3 class="text-lg font-black text-navy-900">تعديل بيانات المنتج والكمية</h3>
+                  <button onclick="state.editingProductId=null; render()" class="text-gray-400 hover:text-gray-700 font-bold">✕</button>
+                </div>
+
+                <div class="bg-gray-50 border rounded-2xl p-3 mb-4 text-xs flex items-center justify-between">
+                  <span>المباع حتى الآن: <b class="text-blue-700">${editingProductStats.soldCount} قطعة</b></span>
+                  <span>المتبقي حالياً: <b class="${editingProductStats.isSoldOut ? 'text-red-600' : 'text-emerald-700'}">${editingProductStats.remainingCount} قطعة</b></span>
+                </div>
+
+                <form onsubmit="handleEditProduct(event, '${editingProduct.id}')" class="space-y-3 text-sm">
+                  <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">اسم المنتج</label>
+                    <input type="text" name="name" required value="${editingProduct.name}"
+                      class="w-full px-3 py-2 rounded-xl border outline-none focus:border-gold-500" />
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label class="block text-xs font-bold text-gray-700 mb-1">التصنيف</label>
+                      <select name="category" class="w-full px-3 py-2 rounded-xl border bg-white outline-none focus:border-gold-500">
+                        ${CATEGORIES.filter(c => c !== 'الكل').map(c => `<option value="${c}" ${editingProduct.category===c?'selected':''}>${c}</option>`).join('')}
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold text-gray-700 mb-1">إجمالي الكمية الكلية (الحد الأدنى ${editingProductStats.soldCount})</label>
+                      <input type="number" name="initialStock" required min="${editingProductStats.soldCount}" value="${editingProductStats.initialStock}"
+                        class="w-full px-3 py-2 rounded-xl border outline-none focus:border-gold-500 font-bold" />
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label class="block text-xs font-bold text-gray-700 mb-1">السعر الأصلي (ج.م)</label>
+                      <input type="number" name="price" required min="1" value="${editingProduct.price}"
+                        class="w-full px-3 py-2 rounded-xl border outline-none focus:border-gold-500" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold text-gray-700 mb-1">خصم المعرض (%)</label>
+                      <input type="number" name="discount" min="0" max="90" value="${editingProduct.discount}"
+                        class="w-full px-3 py-2 rounded-xl border outline-none focus:border-gold-500" />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">تحديث صورة المنتج (اختياري - اتركه فارغاً للإبقاء على الحالية)</label>
+                    <input type="file" name="imageFile" accept="image/*"
+                      class="w-full text-xs text-gray-600 file:ml-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:bg-navy-900 file:text-gold-500 file:font-bold" />
+                  </div>
+
+                  <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">وصف المنتج</label>
+                    <textarea name="description" rows="2" class="w-full px-3 py-2 rounded-xl border outline-none focus:border-gold-500">${editingProduct.description || ''}</textarea>
+                  </div>
+
+                  <div class="flex gap-2 pt-2">
+                    <button type="submit" class="flex-1 py-3 bg-gold-500 hover:bg-gold-400 text-navy-900 font-black rounded-xl">
+                      حفظ التعديلات
+                    </button>
+                    <button type="button" onclick="state.editingProductId=null; render()" class="px-4 py-3 bg-gray-100 text-gray-700 font-bold rounded-xl">
+                      إلغاء
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    // --- D. ADMIN PORTAL ---
+    function renderAdminView() {
+      const users = db.get(DB_KEYS.USERS);
+      const merchants = db.get(DB_KEYS.MERCHANTS);
+      const onlineOrders = db.get(DB_KEYS.ONLINE_ORDERS);
+      const distributions = db.get(DB_KEYS.PAYOUT_DISTRIBUTIONS);
+      const settings = normalizeSettings(db.get(DB_KEYS.SETTINGS, DEFAULT_SETTINGS));
+
+      const pendingMerchants = merchants.filter(m => m.status === 'pending');
+      const approvedMerchants = merchants.filter(m => m.status === 'approved');
+      const totalAccountsCount = users.length + merchants.length;
+
+      const totalIssuedPoints = onlineOrders.reduce((sum, o) => sum + (o.earnedPoints || 0), 0);
+      const totalNetProfit = onlineOrders.reduce((sum, o) => sum + (o.netPlatformProfit || 0), 0).toFixed(2);
+
+      const editingMerchant = state.editingMerchantId
+        ? merchants.find(m => m.id === state.editingMerchantId)
+        : null;
+
+      const editingCustomer = state.editingCustomerId
+        ? users.find(u => u.id === state.editingCustomerId)
+        : null;
+
+      return `
+        <div class="min-h-screen bg-gray-100 flex flex-col">
+          <header class="bg-navy-950 text-white px-4 py-3.5 shadow-lg border-b border-navy-800">
+            <div class="max-w-7xl mx-auto flex items-center justify-between">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-gold-500 text-navy-900 rounded-xl flex items-center justify-center font-black">
+                  <i data-lucide="shield-check" class="w-6 h-6"></i>
+                </div>
+                <div>
+                  <h1 class="font-black text-lg text-gold-500 leading-none">لوحة الإدارة العليا - لقطة</h1>
+                  <span class="text-xs text-gray-400">التحكم الكامل، اعتماد المعارض، التوزيع التلقائي، ووسيلة سحب الأدمن</span>
+                </div>
+              </div>
+              <button onclick="logout()" class="bg-navy-800 hover:bg-red-600 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                <i data-lucide="log-out" class="w-4 h-4"></i><span>خروج</span>
+              </button>
+            </div>
+          </header>
+
+          <main class="max-w-7xl w-full mx-auto px-4 py-6 flex-1 space-y-6">
+            
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div class="bg-white p-5 rounded-2xl border shadow-sm">
+                <div class="flex items-center justify-between text-gray-500 text-xs font-bold">
+                  <span>إجمالي الحسابات في التطبيق</span>
+                  <i data-lucide="users" class="w-4 h-4 text-navy-900"></i>
+                </div>
+                <div class="text-3xl font-black text-navy-900 mt-2">${totalAccountsCount} حساب</div>
+                <div class="text-[11px] text-gray-500 mt-1">${users.length} عميل • ${merchants.length} معرض</div>
+              </div>
+
+              <div class="bg-white p-5 rounded-2xl border shadow-sm">
+                <div class="flex items-center justify-between text-gray-500 text-xs font-bold">
+                  <span>طلبات انضمام المعارض</span>
+                  <i data-lucide="store" class="w-4 h-4 text-amber-600"></i>
+                </div>
+                <div class="text-3xl font-black text-amber-600 mt-2">${pendingMerchants.length} معلق</div>
+                <div class="text-[11px] text-gray-500 mt-1">${approvedMerchants.length} معرض معتمد ونشط</div>
+              </div>
+
+              <div class="bg-navy-900 text-white p-5 rounded-2xl shadow-sm">
+                <div class="flex items-center justify-between text-gold-400 text-xs font-bold">
+                  <span>إجمالي نقاط الـ Cashback</span>
+                  <i data-lucide="coins" class="w-4 h-4"></i>
+                </div>
+                <div class="text-3xl font-black text-gold-500 mt-2">${totalIssuedPoints} نقطة</div>
+                <div class="text-[11px] text-gray-300 mt-1">هدية مجهولة عند ${settings.mysteryGiftThreshold || 1000} نقطة</div>
+              </div>
+
+              <div class="bg-navy-900 text-white p-5 rounded-2xl shadow-sm">
+                <div class="flex items-center justify-between text-emerald-400 text-xs font-bold">
+                  <span>صافي ربح الأدمن والمنصة</span>
+                  <i data-lucide="wallet" class="w-4 h-4"></i>
+                </div>
+                <div class="text-3xl font-black text-emerald-400 mt-2">${totalNetProfit} ج.م</div>
+                <div class="text-[11px] text-gray-300 mt-1">
+                  ${settings.adminPayoutAccount ? `${settings.adminPayoutMethod}: ${settings.adminPayoutAccount}` : 'أضف وسيلة سحب الأدمن من الإعدادات'}
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-2 border-b pb-3">
+              <button onclick="state.adminTab='merchants'; render()" class="px-4 py-2 rounded-xl text-xs font-extrabold ${state.adminTab==='merchants'?'bg-navy-900 text-gold-500':'bg-white text-gray-700 border'}">
+                إدارة المعارض (${merchants.length}) ${pendingMerchants.length > 0 ? `<span class="bg-red-600 text-white px-1.5 py-0.5 rounded-full mr-1">${pendingMerchants.length}</span>` : ''}
+              </button>
+              <button onclick="state.adminTab='online_payouts'; render()" class="px-4 py-2 rounded-xl text-xs font-extrabold ${state.adminTab==='online_payouts'?'bg-navy-900 text-gold-500':'bg-white text-gray-700 border'}">
+                التوزيع التلقائي والتحويلات (${distributions.length})
+              </button>
+              <button onclick="state.adminTab='customers'; render()" class="px-4 py-2 rounded-xl text-xs font-extrabold ${state.adminTab==='customers'?'bg-navy-900 text-gold-500':'bg-white text-gray-700 border'}">
+                حسابات العملاء ونقاطهم (${users.length})
+              </button>
+              <button onclick="state.adminTab='settings'; render()" class="px-4 py-2 rounded-xl text-xs font-extrabold ${state.adminTab==='settings'?'bg-navy-900 text-gold-500':'bg-white text-gray-700 border'}">
+                وسيلة سحب الأدمن والعمولات
+              </button>
+            </div>
+
+            ${state.adminTab === 'merchants' ? `
+              <div class="bg-white rounded-2xl border shadow-sm overflow-hidden fade-in">
+                <div class="p-4 border-b flex items-center justify-between">
+                  <h2 class="font-black text-navy-900">طلبات تسجيل المعارض، تعديل البروفايل، ووسائل الاستلام</h2>
+                </div>
+                ${merchants.length === 0 ? `
+                  <p class="p-10 text-center text-sm text-gray-500">لا توجد معارض مسجلة حتى الآن.</p>
+                ` : `
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-sm text-right">
+                      <thead class="bg-gray-50 text-xs text-gray-600">
+                        <tr>
+                          <th class="p-3">اسم المعرض</th>
+                          <th class="p-3">المسؤول والهاتف</th>
+                          <th class="p-3">وسيلة استلام الأرباح</th>
+                          <th class="p-3">الحالة</th>
+                          <th class="p-3">قرار الإدارة وتعديل البروفايل</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y">
+                        ${merchants.map(m => {
+                          const badges = {
+                            pending: '<span class="bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full text-xs font-bold">قيد المراجعة</span>',
+                            approved: '<span class="bg-green-100 text-green-800 px-2.5 py-1 rounded-full text-xs font-bold">معتمد ونشط</span>',
+                            rejected: '<span class="bg-red-100 text-red-800 px-2.5 py-1 rounded-full text-xs font-bold">مرفوض</span>',
+                            suspended: '<span class="bg-gray-200 text-gray-800 px-2.5 py-1 rounded-full text-xs font-bold">موقوف</span>'
+                          };
+                          return `
+                            <tr>
+                              <td class="p-3 font-black text-navy-900">${m.storeName}<br/><span class="text-[11px] font-normal text-gray-500">${m.category} - ${m.address}</span></td>
+                              <td class="p-3 text-xs">${m.ownerName} <br/> <span class="text-gray-500">${m.phone}</span></td>
+                              <td class="p-3 text-xs">
+                                <span class="font-bold text-navy-900">${m.payoutMethod || 'غير محدد'}</span><br/>
+                                <span class="font-mono text-emerald-700 font-bold">${m.payoutAccount || ''}</span><br/>
+                                <span class="text-gray-500">${m.payoutHolderName || ''}</span>
+                              </td>
+                              <td class="p-3">${badges[m.status] || m.status}</td>
+                              <td class="p-3">
+                                <div class="flex flex-wrap gap-1.5">
+                                  <button onclick="state.editingMerchantId='${m.id}'; render()" class="bg-navy-900 hover:bg-navy-800 text-gold-500 px-3 py-1.5 rounded-lg text-xs font-bold">
+                                    تعديل البروفايل
+                                  </button>
+                                  ${m.status !== 'approved' ? `
+                                    <button onclick="updateMerchantStatus('${m.id}', 'approved')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold">
+                                      قبول وتفعيل
+                                    </button>
+                                  ` : ''}
+                                  ${m.status === 'pending' ? `
+                                    <button onclick="updateMerchantStatus('${m.id}', 'rejected')" class="bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold">
+                                      رفض
+                                    </button>
+                                  ` : ''}
+                                  ${m.status === 'approved' ? `
+                                    <button onclick="updateMerchantStatus('${m.id}', 'suspended')" class="bg-gray-700 hover:bg-gray-800 text-white px-3 py-1.5 rounded-lg text-xs font-bold">
+                                      إيقاف مؤقت
+                                    </button>
+                                  ` : ''}
+                                </div>
+                              </td>
+                            </tr>
+                          `;
+                        }).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                `}
+              </div>
+            ` : ''}
+
+            ${state.adminTab === 'online_payouts' ? `
+              <div class="space-y-6 fade-in">
+                <div class="bg-white rounded-2xl border shadow-sm overflow-hidden">
+                  <div class="p-4 border-b flex flex-wrap items-center justify-between gap-2">
+                    <h2 class="font-black text-navy-900">سجل التوزيع التلقائي للدفعات (المعرض + الأدمن + النقاط)</h2>
+                    <span class="text-xs bg-emerald-100 text-emerald-800 font-extrabold px-3 py-1 rounded-full">
+                      ${settings.autoDistributeOnPayment !== false ? 'التوزيع التلقائي الفوري مفعل ✓' : 'التوزيع اليدوي مفعل'}
+                    </span>
+                  </div>
+                  ${distributions.length === 0 ? `
+                    <p class="p-8 text-center text-sm text-gray-500">لا توجد عمليات توزيع مسجلة حتى الآن.</p>
+                  ` : `
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-sm text-right">
+                        <thead class="bg-gray-50 text-xs text-gray-600">
+                          <tr>
+                            <th class="p-3">الطلب</th>
+                            <th class="p-3">الإجمالي المدفوع</th>
+                            <th class="p-3">حصة المعرض</th>
+                            <th class="p-3">صافي ربح الأدمن</th>
+                            <th class="p-3">النقاط الموزعة</th>
+                            <th class="p-3">النمط والوقت</th>
+                          </tr>
+                        </thead>
+                        <tbody class="divide-y">
+                          ${distributions.map(d => `
+                            <tr>
+                              <td class="p-3 font-mono font-bold">${d.orderCode}<br/><span class="text-[11px] font-sans font-normal text-gray-500">${d.merchantName}</span></td>
+                              <td class="p-3 font-bold">${d.totalPaid} ج.م</td>
+                              <td class="p-3 text-xs">
+                                <b class="text-emerald-700">${d.merchantShare} ج.م</b><br/>
+                                <span class="text-gray-500 font-mono">${d.merchantDestination}</span>
+                              </td>
+                              <td class="p-3 text-xs">
+                                <b class="text-navy-900">${d.adminShare} ج.م</b><br/>
+                                <span class="text-gray-500 font-mono">${d.adminDestination}</span>
+                              </td>
+                              <td class="p-3 text-xs">
+                                <b class="text-gold-600">+${d.pointsIssued} نقطة</b><br/>
+                                <span class="text-gray-500">للعميل: ${d.customerName}</span>
+                              </td>
+                              <td class="p-3 text-xs">
+                                <span class="bg-navy-900 text-gold-400 px-2 py-0.5 rounded font-bold">${d.mode}</span><br/>
+                                <span class="text-gray-400 text-[11px]">${d.createdAt}</span>
+                              </td>
+                            </tr>
+                          `).join('')}
+                        </tbody>
+                      </table>
+                    </div>
+                  `}
+                </div>
+
+                <div class="bg-white rounded-2xl border shadow-sm overflow-hidden">
+                  <div class="p-4 border-b">
+                    <h2 class="font-black text-navy-900">تفاصيل طلبات الدفع أونلاين وحالة التسوية</h2>
+                  </div>
+                  ${onlineOrders.length === 0 ? `
+                    <p class="p-10 text-center text-sm text-gray-500">لا توجد عمليات دفع أونلاين حتى الآن.</p>
+                  ` : `
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-sm text-right">
+                        <thead class="bg-gray-50 text-xs text-gray-600">
+                          <tr>
+                            <th class="p-3">رقم الطلب</th>
+                            <th class="p-3">العميل / المعرض</th>
+                            <th class="p-3">المدفوع أونلاين</th>
+                            <th class="p-3">عمولة المنصة</th>
+                            <th class="p-3">المبلغ المستحق للمعرض</th>
+                            <th class="p-3">وسيلة تحويل المعرض</th>
+                            <th class="p-3">حالة التحويل</th>
+                          </tr>
+                        </thead>
+                        <tbody class="divide-y">
+                          ${onlineOrders.map(o => {
+                            const m = merchants.find(mer => mer.id === o.merchantId);
+                            return `
+                              <tr>
+                                <td class="p-3 font-mono font-bold">${o.orderCode}</td>
+                                <td class="p-3 text-xs"><b>${o.customerName}</b><br/>${o.merchantName}</td>
+                                <td class="p-3 font-bold">${o.paidAmount} ج.م</td>
+                                <td class="p-3 font-bold text-gold-600">${o.commissionAmount} ج.م${o.appliedCommissionRate !== undefined ? `<br/><span class="text-[10px] text-gray-500 font-normal">(${o.appliedCommissionRate}%)</span>` : ''}</td>
+                                <td class="p-3 font-black text-emerald-700">${o.merchantNetPayout} ج.م</td>
+                                <td class="p-3 text-xs">
+                                  ${m ? `<b>${m.payoutMethod}</b><br/><span class="font-mono">${m.payoutAccount}</span>` : '-'}
+                                </td>
+                                <td class="p-3">
+                                  ${o.payoutStatus === 'pending_transfer' ? `
+                                    <button onclick="markMerchantPayoutTransferred('${o.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold">
+                                      تأكيد تحويل الرصيد
+                                    </button>
+                                  ` : '<span class="text-xs font-bold text-emerald-700">تم التحويل ✓</span>'}
+                                </td>
+                              </tr>
+                            `;
+                          }).join('')}
+                        </tbody>
+                      </table>
+                    </div>
+                  `}
+                </div>
+              </div>
+            ` : ''}
+
+            ${state.adminTab === 'customers' ? `
+              <div class="bg-white rounded-2xl border shadow-sm overflow-hidden fade-in">
+                <div class="p-4 border-b">
+                  <h2 class="font-black text-navy-900">حسابات العملاء، تعديل البيانات، وأرصدة النقاط (${users.length})</h2>
+                </div>
+                ${users.length === 0 ? `
+                  <p class="p-10 text-center text-sm text-gray-500">لا يوجد عملاء مسجلون حتى الآن.</p>
+                ` : `
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-sm text-right">
+                      <thead class="bg-gray-50 text-xs text-gray-600">
+                        <tr>
+                          <th class="p-3">اسم العميل</th>
+                          <th class="p-3">رقم الهاتف</th>
+                          <th class="p-3">رصيد النقاط</th>
+                          <th class="p-3">القيمة بالجنيه</th>
+                          <th class="p-3">الحالة</th>
+                          <th class="p-3">إجراء وتعديل</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y">
+                        ${users.map(u => `
+                          <tr>
+                            <td class="p-3 font-bold">${u.name}</td>
+                            <td class="p-3 font-mono text-xs">${u.phone}</td>
+                            <td class="p-3 font-black text-gold-600">${u.points || 0} نقطة</td>
+                            <td class="p-3 font-bold text-emerald-700">${((u.points || 0) / settings.pointsPerEgp).toFixed(2)} ج.م</td>
+                            <td class="p-3 text-xs font-bold">${u.status === 'active' ? '<span class="text-green-600">نشط</span>' : '<span class="text-red-600">موقوف</span>'}</td>
+                            <td class="p-3">
+                              <div class="flex flex-wrap gap-1.5">
+                                <button onclick="state.editingCustomerId='${u.id}'; render()" class="bg-navy-900 hover:bg-navy-800 text-gold-500 px-3 py-1 rounded-lg text-xs font-bold">
+                                  تعديل الحساب
+                                </button>
+                                <button onclick="toggleCustomerStatus('${u.id}')" class="px-3 py-1 rounded-lg text-xs font-bold border hover:bg-gray-100">
+                                  ${u.status === 'active' ? 'إيقاف الحساب' : 'تفعيل الحساب'}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        `).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                `}
+              </div>
+            ` : ''}
+
+            ${state.adminTab === 'settings' ? `
+              <div class="bg-white p-6 rounded-2xl border shadow-sm max-w-2xl fade-in">
+                <h2 class="font-black text-navy-900 mb-4">وسيلة سحب الأدمن، التوزيع التلقائي، وإعدادات العمولات</h2>
+                <form onsubmit="handleSaveAdminSettings(event)" class="space-y-4">
+
+                  <div class="p-4 rounded-2xl bg-navy-900 text-white space-y-3">
+                    <div class="flex items-center justify-between">
+                      <span class="text-xs font-black text-gold-400">وسيلة سحب واستلام صافي ربح الأدمن والمنصة</span>
+                      <label class="flex items-center gap-2 text-xs font-bold cursor-pointer">
+                        <input type="checkbox" name="autoDistributeOnPayment" ${settings.autoDistributeOnPayment !== false ? 'checked' : ''} class="w-4 h-4 accent-amber-400" />
+                        <span>توزيع تلقائي عند استلام الدفعة</span>
+                      </label>
+                    </div>
+                    <div class="grid sm:grid-cols-2 gap-3">
+                      <div>
+                        <label class="block text-[11px] text-gray-300 mb-1">نوع وسيلة السحب</label>
+                        <select name="adminPayoutMethod" class="w-full px-3 py-2 rounded-xl bg-navy-800 border border-navy-700 text-white text-xs outline-none">
+                          <option value="InstaPay (إنستاباي)" ${settings.adminPayoutMethod==='InstaPay (إنستاباي)'?'selected':''}>InstaPay (إنستاباي)</option>
+                          <option value="محفظة إلكترونية (فودافون/اتصالات/أورنج)" ${settings.adminPayoutMethod==='محفظة إلكترونية (فودافون/اتصالات/أورنج)'?'selected':''}>محفظة إلكترونية</option>
+                          <option value="حساب بنكي (IBAN)" ${settings.adminPayoutMethod==='حساب بنكي (IBAN)'?'selected':''}>حساب بنكي (IBAN)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label class="block text-[11px] text-gray-300 mb-1">رقم المحفظة / الحساب / IPA</label>
+                        <input type="text" name="adminPayoutAccount" value="${settings.adminPayoutAccount || ''}" placeholder="010... أو admin@instapay"
+                          class="w-full px-3 py-2 rounded-xl bg-navy-800 border border-navy-700 text-white text-xs outline-none" />
+                      </div>
+                    </div>
+                    <div>
+                      <label class="block text-[11px] text-gray-300 mb-1">اسم المستفيد (صاحب حساب السحب)</label>
+                      <input type="text" name="adminPayoutHolderName" value="${settings.adminPayoutHolderName || ''}" placeholder="الاسم الكامل لصاحب الحساب"
+                        class="w-full px-3 py-2 rounded-xl bg-navy-800 border border-navy-700 text-white text-xs outline-none" />
+                    </div>
+                  </div>
+
+                  <div class="grid sm:grid-cols-3 gap-4">
+                    <div>
+                      <label class="block text-xs font-bold mb-1">عمولة المنصة الافتراضية (%)</label>
+                      <input type="number" step="0.1" min="0" max="80" name="commissionRate" value="${settings.commissionRate}" required
+                        class="w-full px-3 py-2 rounded-xl border text-sm" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold mb-1">نقاط كل 1 جنيه</label>
+                      <input type="number" name="pointsPerEgp" value="${settings.pointsPerEgp}" required
+                        class="w-full px-3 py-2 rounded-xl border text-sm" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold mb-1">حد النقاط للهدية المجهولة</label>
+                      <input type="number" min="1" name="mysteryGiftThreshold" value="${settings.mysteryGiftThreshold || 1000}" required
+                        class="w-full px-3 py-2 rounded-xl border text-sm" />
+                    </div>
+                  </div>
+
+                  <div class="border-t pt-4">
+                    <h3 class="text-xs font-black text-navy-900 mb-3">عمولة المنصة حسب التصنيف (%)</h3>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      ${Object.entries(settings.commissionRates).map(([cat, rate]) => `
+                        <div>
+                          <label class="block text-xs text-gray-600 mb-1">${cat}</label>
+                          <input type="number" step="0.5" min="0" max="80" name="cm_${cat}" value="${rate}"
+                            class="w-full px-3 py-1.5 rounded-xl border text-sm" />
+                        </div>
+                      `).join('')}
+                    </div>
+                  </div>
+
+                  <div class="border-t pt-4">
+                    <h3 class="text-xs font-black text-navy-900 mb-3">نسب خصم الشراء من المنصة حسب التصنيف (%)</h3>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      ${Object.entries(settings.onlineDiscountRates).map(([cat, rate]) => `
+                        <div>
+                          <label class="block text-xs text-gray-600 mb-1">${cat}</label>
+                          <input type="number" step="0.5" min="0" max="50" name="od_${cat}" value="${rate}"
+                            class="w-full px-3 py-1.5 rounded-xl border text-sm" />
+                        </div>
+                      `).join('')}
+                    </div>
+                  </div>
+
+                  <div class="border-t pt-4">
+                    <h3 class="text-xs font-black text-navy-900 mb-3">نسب الكاش باك حسب التصنيف (%)</h3>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      ${Object.entries(settings.cashbackRates).map(([cat, rate]) => `
+                        <div>
+                          <label class="block text-xs text-gray-600 mb-1">${cat}</label>
+                          <input type="number" step="0.1" name="cb_${cat}" value="${rate}"
+                            class="w-full px-3 py-1.5 rounded-xl border text-sm" />
+                        </div>
+                      `).join('')}
+                    </div>
+                  </div>
+
+                  <div class="border-t pt-4">
+                    <label class="block text-xs font-bold mb-1">تغيير كلمة مرور لوحة الإدارة</label>
+                    <input type="password" name="adminPassword" placeholder="اتركه فارغاً للإبقاء على كلمة المرور الحالية"
+                      class="w-full px-3 py-2 rounded-xl border text-sm" />
+                  </div>
+
+                  <button type="submit" class="px-6 py-3 bg-navy-900 text-gold-500 font-black rounded-xl text-sm">
+                    حفظ كافة الإعدادات
+                  </button>
+                </form>
+              </div>
+            ` : ''}
+
+          </main>
+
+          <!-- MODAL: تعديل بروفايل وبيانات المعرض من الإدارة -->
+          ${editingMerchant ? `
+            <div class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+              <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl fade-in max-h-[90vh] overflow-y-auto">
+                <div class="flex items-center justify-between mb-4">
+                  <h3 class="text-lg font-black text-navy-900">تعديل بيانات المعرض: ${editingMerchant.storeName}</h3>
+                  <button onclick="state.editingMerchantId=null; render()" class="text-gray-400 hover:text-gray-700 font-bold">✕</button>
+                </div>
+
+                <form onsubmit="handleAdminSaveMerchantEdit(event, '${editingMerchant.id}')" class="space-y-3 text-sm">
+                  <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label class="block text-xs font-bold text-gray-700 mb-1">اسم المعرض</label>
+                      <input type="text" name="storeName" required value="${editingMerchant.storeName}"
+                        class="w-full px-3 py-2 rounded-xl border outline-none focus:border-gold-500" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold text-gray-700 mb-1">اسم المسؤول</label>
+                      <input type="text" name="ownerName" required value="${editingMerchant.ownerName}"
+                        class="w-full px-3 py-2 rounded-xl border outline-none focus:border-gold-500" />
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label class="block text-xs font-bold text-gray-700 mb-1">رقم الهاتف</label>
+                      <input type="tel" name="phone" required value="${editingMerchant.phone}"
+                        class="w-full px-3 py-2 rounded-xl border outline-none focus:border-gold-500" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold text-gray-700 mb-1">التصنيف</label>
+                      <select name="category" class="w-full px-3 py-2 rounded-xl border bg-white outline-none focus:border-gold-500">
+                        <option value="الكل" ${editingMerchant.category==='الكل'?'selected':''}>الكل</option>
+                        ${CATEGORIES.filter(c => c !== 'الكل').map(c => `<option value="${c}" ${editingMerchant.category===c?'selected':''}>${c}</option>`).join('')}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label class="block text-xs font-bold text-gray-700 mb-1">العنوان</label>
+                      <input type="text" name="address" value="${editingMerchant.address || ''}"
+                        class="w-full px-3 py-2 rounded-xl border outline-none focus:border-gold-500" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold text-gray-700 mb-1">حالة الحساب</label>
+                      <select name="status" class="w-full px-3 py-2 rounded-xl border bg-white outline-none focus:border-gold-500">
+                        <option value="pending" ${editingMerchant.status==='pending'?'selected':''}>قيد المراجعة</option>
+                        <option value="approved" ${editingMerchant.status==='approved'?'selected':''}>معتمد ونشط</option>
+                        <option value="suspended" ${editingMerchant.status==='suspended'?'selected':''}>موقوف</option>
+                        <option value="rejected" ${editingMerchant.status==='rejected'?'selected':''}>مرفوض</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="p-3 rounded-2xl bg-gray-50 border space-y-2">
+                    <span class="block text-xs font-extrabold text-navy-900">وسيلة استلام مستحقات المعرض</span>
+                    <div class="grid grid-cols-2 gap-2">
+                      <div>
+                        <label class="block text-[11px] text-gray-600 mb-1">نوع الوسيلة</label>
+                        <select name="payoutMethod" class="w-full px-2.5 py-2 rounded-xl border bg-white text-xs">
+                          <option value="InstaPay (إنستاباي)" ${editingMerchant.payoutMethod==='InstaPay (إنستاباي)'?'selected':''}>InstaPay (إنستاباي)</option>
+                          <option value="محفظة إلكترونية (فودافون/اتصالات/أورنج)" ${editingMerchant.payoutMethod==='محفظة إلكترونية (فودافون/اتصالات/أورنج)'?'selected':''}>محفظة إلكترونية</option>
+                          <option value="حساب بنكي (IBAN)" ${editingMerchant.payoutMethod==='حساب بنكي (IBAN)'?'selected':''}>حساب بنكي (IBAN)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label class="block text-[11px] text-gray-600 mb-1">رقم المحفظة / الحساب / IPA</label>
+                        <input type="text" name="payoutAccount" value="${editingMerchant.payoutAccount || ''}"
+                          class="w-full px-2.5 py-2 rounded-xl border bg-white text-xs" />
+                      </div>
+                    </div>
+                    <div>
+                      <label class="block text-[11px] text-gray-600 mb-1">اسم المستفيد</label>
+                      <input type="text" name="payoutHolderName" value="${editingMerchant.payoutHolderName || ''}"
+                        class="w-full px-2.5 py-2 rounded-xl border bg-white text-xs" />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">كلمة مرور جديدة للمعرض (اختياري)</label>
+                    <input type="password" name="password" placeholder="اتركه فارغاً للإبقاء على كلمة المرور الحالية"
+                      class="w-full px-3 py-2 rounded-xl border outline-none focus:border-gold-500" />
+                  </div>
+
+                  <div class="flex gap-2 pt-2">
+                    <button type="submit" class="flex-1 py-3 bg-navy-900 hover:bg-navy-800 text-gold-500 font-black rounded-xl">
+                      حفظ التعديلات
+                    </button>
+                    <button type="button" onclick="state.editingMerchantId=null; render()" class="px-4 py-3 bg-gray-100 text-gray-700 font-bold rounded-xl">
+                      إلغاء
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          ` : ''}
+
+          <!-- MODAL: تعديل بيانات وحساب العميل من الإدارة -->
+          ${editingCustomer ? `
+            <div class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+              <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl fade-in">
+                <div class="flex items-center justify-between mb-4">
+                  <h3 class="text-lg font-black text-navy-900">تعديل حساب العميل: ${editingCustomer.name}</h3>
+                  <button onclick="state.editingCustomerId=null; render()" class="text-gray-400 hover:text-gray-700 font-bold">✕</button>
+                </div>
+
+                <form onsubmit="handleAdminSaveCustomerEdit(event, '${editingCustomer.id}')" class="space-y-3 text-sm">
+                  <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">الاسم بالكامل</label>
+                    <input type="text" name="name" required value="${editingCustomer.name}"
+                      class="w-full px-3 py-2 rounded-xl border outline-none focus:border-gold-500" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">رقم الهاتف</label>
+                    <input type="tel" name="phone" required value="${editingCustomer.phone}"
+                      class="w-full px-3 py-2 rounded-xl border outline-none focus:border-gold-500" />
+                  </div>
+                  <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label class="block text-xs font-bold text-gray-700 mb-1">رصيد النقاط</label>
+                      <input type="number" name="points" min="0" value="${editingCustomer.points || 0}"
+                        class="w-full px-3 py-2 rounded-xl border outline-none focus:border-gold-500" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold text-gray-700 mb-1">حالة الحساب</label>
+                      <select name="status" class="w-full px-3 py-2 rounded-xl border bg-white outline-none focus:border-gold-500">
+                        <option value="active" ${editingCustomer.status==='active'?'selected':''}>نشط</option>
+                        <option value="suspended" ${editingCustomer.status==='suspended'?'selected':''}>موقوف</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">كلمة مرور جديدة للعميل (اختياري)</label>
+                    <input type="password" name="password" placeholder="اتركه فارغاً للإبقاء على كلمة المرور الحالية"
+                      class="w-full px-3 py-2 rounded-xl border outline-none focus:border-gold-500" />
+                  </div>
+
+                  <div class="flex gap-2 pt-2">
+                    <button type="submit" class="flex-1 py-3 bg-navy-900 hover:bg-navy-800 text-gold-500 font-black rounded-xl">
+                      حفظ التعديلات
+                    </button>
+                    <button type="button" onclick="state.editingCustomerId=null; render()" class="px-4 py-3 bg-gray-100 text-gray-700 font-bold rounded-xl">
+                      إلغاء
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function render() {
+      const app = document.getElementById('app');
+      if (!state.session) {
+        app.innerHTML = renderAuthScreen();
+      } else if (state.session.role === 'customer') {
+        app.innerHTML = renderCustomerView();
+      } else if (state.session.role === 'merchant') {
+        app.innerHTML = renderMerchantView();
+      } else if (state.session.role === 'admin') {
+        app.innerHTML = renderAdminView();
+      }
+      lucide.createIcons();
+    }
+
+    render();
+  </script>
+</body>
+</html>
